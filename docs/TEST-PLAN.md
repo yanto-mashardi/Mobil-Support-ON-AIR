@@ -33,6 +33,7 @@
 
 - API RootEncoder 2.6.5 (GenericStream, StreamBase, Camera2Source, ConnectChecker, GenericStreamClient, UrlParser) diperiksa pada sumber GitHub resmi.
 - Source server dan auth skenario deployment diperiksa dari repository ON-AIR--CCTV.
-- Gradle wrapper JAR berhasil diverifikasi sebagai ZIP valid dan hash blob Git sama seperti upstream 2.6.5.
+- CI menemukan wrapper lama dari RootEncoder tidak lolos checksum resmi. Diganti dengan wrapper dan skrip resmi Gradle v8.14.3; validasi CI tetap diaktifkan.
 - Build lokal tidak dapat dijalankan hingga selesai karena lingkungan pengembangan tidak dapat mengunduh distribusi Gradle (Network is unreachable). GitHub Actions harus menjalankan Level A.
+- CI awal gagal di setup SDK karena paket tools usang; paket SDK ditentukan eksplisit, dan setup SDK pada percobaan ketiga berhasil.
 - Level B belum dikerjakan karena membutuhkan perangkat dan relay staging.

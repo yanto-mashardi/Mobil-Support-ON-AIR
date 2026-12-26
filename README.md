@@ -59,6 +59,6 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 ## Teknologi
 
 - Kotlin 2.2.20, Android Gradle Plugin 8.13.0, Gradle wrapper 8.14.3, Jetpack Compose Material 3, DataStore.
-- RootEncoder **2.6.5**, pinned untuk konsistensi toolchain dan API yang diperiksa pada tag upstream. Dependency Apache-2.0: [RootEncoder](https://github.com/pedroSG94/RootEncoder/tree/2.6.5). Gradle Wrapper berasal dari tag tersebut.
+- RootEncoder **2.6.5**, pinned untuk konsistensi toolchain dan API yang diperiksa pada tag upstream. Dependency Apache-2.0: [RootEncoder](https://github.com/pedroSG94/RootEncoder/tree/2.6.5). Gradle Wrapper resmi berasal dari [Gradle v8.14.3](https://github.com/gradle/gradle/tree/v8.14.3).
 - MediaMTX: penerima stream. Tidak ada konfigurasi produksi atau service server yang diubah oleh project ini.
 - [Uji penerimaan](docs/TEST-PLAN.md), [arsitektur](docs/ARCHITECTURE.md).
