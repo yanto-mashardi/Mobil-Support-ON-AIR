@@ -20,9 +20,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - name: Install SDK
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - name: Install Android SDK components
+        run: |
+          echo "Using preinstalled Android SDK at $ANDROID_HOME"
+          sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - uses: gradle/actions/wrapper-validation@v4
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests and debug APK
