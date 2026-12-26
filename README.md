@@ -1,3 +1,64 @@
 # ON-AIR Mobile
 
-Android RTMP encoder for ON-AIR CCTV. Initializing project source.
+Aplikasi Android untuk mengirim video dan audio kamera langsung ke MediaMTX melalui RTMP/RTMPS. Bagian mobile dari ekosistem [ON-AIR CCTV](https://github.com/yanto-mashardi/ON-AIR--CCTV), dengan kode dan proses pengujian independen.
+
+**Status v0.1.0:** baseline implementasi untuk uji perangkat. Build Android dan uji penerimaan VPS merupakan gate sebelum dinyatakan siap produksi.
+
+## Fitur
+
+- Kamera depan/belakang, pratinjau lokal, H.264, 480p/720p/1080p, 15/25/30/60 FPS, pilihan bitrate 500–4000 kbps.
+- Mikrofon opsional, AAC mono 44,1 kHz, 128 kbps. Video-only menggunakan NoAudioSource. Mikrofon eksternal mengikuti rute audio Android; pemilihan input USB/Bluetooth belum diuji.
+- RTMP/RTMPS, koneksi ulang otomatis dengan backoff 2/5/10/20/30 detik, watchdog tanpa progres 35 detik.
+- Foreground service milik pengguna, notifikasi Stop, partial wake lock selama siaran; dukungan layar mati dibatasi kebijakan perangkat.
+- Durasi sesi, bitrate yang dilaporkan RootEncoder, estimasi byte terkirim, status koneksi dan jumlah percobaan ulang.
+- DataStore menyimpan profil resolusi, bitrate, FPS, kamera, audio, orientasi, auto reconnect. Endpoint lengkap (yang mungkin memuat stream key) sengaja tidak disimpan.
+- Tanpa watermark atau batas durasi yang dirancang aplikasi. Perangkat, jaringan, dan server masih dapat membatasi durasi.
+
+## Instalasi APK (GitHub Actions)
+
+1. Buka tab **Actions** repository ini.
+2. Pilih workflow *Build Android APK* pada commit terbaru; pastikan semua langkah sukses.
+3. Ambil artifact **ON-AIR-Mobile-v0.1.0-debug**, ekstrak ZIP, instal APK di Android 8.0 (API 26) atau lebih baru.
+4. Beri izin kamera; berikan izin mikrofon bila audio hendak dikirim. Izinkan notifikasi agar kontrol Stop mudah dijangkau.
+5. Masukkan URL publisher yang sah, pilih **Pratinjau kamera**, lalu **START STREAMING**.
+6. Tekan **STOP STREAMING** di aplikasi atau notifikasi untuk menghentikan kamera, mikrofon, jaringan, dan wake lock.
+
+APK debug hanya untuk pengujian internal. Signing rilis yang stabil diperlukan untuk distribusi rutin dan update lintas build. Jangan masukkan secret signing key maupun password ke Git.
+
+## Konfigurasi awal
+
+| Pengaturan | Nilai rekomendasi |
+|---|---|
+| Video | H.264 1280×720, 25 FPS, 1500 kbps |
+| Audio | AAC mono 128 kbps atau nonaktif untuk sumber CCTV tanpa suara |
+| Keyframe | 2 detik |
+| Orientasi | Landscape |
+| Automatic reconnect | Aktif |
+| URL uji | `rtmp://IP-VPS:1936/live/mobile-01?user=mobile&pass=PASSWORD` |
+
+URL adalah contoh, bukan endpoint yang otomatis ada. Gunakan path yang diberi izin publisher/read pada relay uji. Bila server mendukung, utamakan RTMPS atau jaringan VPN privat. RTMP biasa tidak mengenkripsi video atau kredensial.
+
+**Jangan langsung publishing ke `broadcast-test` di VPS produksi:** path itu saat ini diperuntukkan bagi publisher CCTV. Kompatibilitas query auth MediaMTX, khususnya path satu segmen, harus diuji secara terisolasi. Dokumen [integrasi](docs/VPS-INTEGRATION.md) berisi langkah dan batasan.
+
+## Build dari Android Studio atau terminal
+
+Prasyarat: JDK 17, Android SDK platform 36, koneksi ke Google Maven, Maven Central, Gradle distributions, dan JitPack.
+
+```bash
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+Windows:
+
+```bat
+gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+```
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`.
+
+## Teknologi
+
+- Kotlin 2.2.20, Android Gradle Plugin 8.13.0, Gradle wrapper 8.14.3, Jetpack Compose Material 3, DataStore.
+- RootEncoder **2.6.5**, pinned untuk konsistensi toolchain dan API yang diperiksa pada tag upstream. Dependency Apache-2.0: [RootEncoder](https://github.com/pedroSG94/RootEncoder/tree/2.6.5). Gradle Wrapper berasal dari tag tersebut.
+- MediaMTX: penerima stream. Tidak ada konfigurasi produksi atau service server yang diubah oleh project ini.
+- [Uji penerimaan](docs/TEST-PLAN.md), [arsitektur](docs/ARCHITECTURE.md).

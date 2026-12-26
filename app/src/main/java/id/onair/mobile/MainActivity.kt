@@ -1,0 +1,276 @@
+package id.onair.mobile
+
+import android.Manifest
+import android.content.*
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Build
+import android.os.IBinder
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+private val Ink = Color(0xFF101820)
+private val Panel = Color(0xFF1D2A36)
+private val Accent = Color(0xFFFF545E)
+private val Light = Color(0xFFE9EEF2)
+
+class MainActivity : ComponentActivity() {
+    private var service by mutableStateOf<StreamingService?>(null)
+    private var holder: SurfaceHolder? = null
+    private var bound = false
+    private var nextAction: (() -> Unit)? = null
+    private var permissionFeedback by mutableStateOf("")
+    private lateinit var settings: SettingsStore
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        val blocked = result.filter { (permission, granted) -> !granted && permission != Manifest.permission.POST_NOTIFICATIONS }
+        if (blocked.isEmpty()) {
+            permissionFeedback = ""
+            nextAction?.invoke()
+        } else {
+            permissionFeedback = "Izin kamera atau mikrofon dibutuhkan. Aktifkan melalui Pengaturan aplikasi."
+        }
+        nextAction = null
+    }
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            service = (binder as? StreamingService.LocalBinder)?.service
+            connectSurface()
+        }
+        override fun onServiceDisconnected(name: ComponentName?) { service = null }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        settings = SettingsStore(applicationContext)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = Accent, onPrimary = Color.White, background = Ink, surface = Panel,
+                onBackground = Light, onSurface = Light
+            )) { Screen() }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        bound = bindService(Intent(this, StreamingService::class.java), connection, BIND_AUTO_CREATE)
+    }
+
+    override fun onStop() {
+        service?.detachPreview()
+        if (bound) unbindService(connection)
+        bound = false
+        service = null
+        super.onStop()
+    }
+
+    private fun connectSurface() {
+        holder?.let { h ->
+            if (h.surface.isValid) service?.attachPreview(h.surface, h.surfaceFrame.width(), h.surfaceFrame.height())
+        }
+    }
+
+    private fun withPermissions(audio: Boolean, forStream: Boolean, action: () -> Unit) {
+        val required = mutableListOf(Manifest.permission.CAMERA)
+        if (audio) required += Manifest.permission.RECORD_AUDIO
+        if (forStream && Build.VERSION.SDK_INT >= 33) required += Manifest.permission.POST_NOTIFICATIONS
+        val missing = required.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) action()
+        else {
+            nextAction = action
+            permissionLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    @Composable
+    private fun Screen() {
+        val saved by settings.settings.collectAsStateWithLifecycle(initialValue = null)
+        var draft by remember { mutableStateOf(StreamConfig()) }
+        var loaded by remember { mutableStateOf(false) }
+        var reveal by remember { mutableStateOf(false) }
+        var feedback by remember { mutableStateOf("") }
+        LaunchedEffect(saved) {
+            if (!loaded && saved != null) { draft = saved!!; loaded = true }
+        }
+        val runningService = service
+        val status = if (runningService != null) runningService.state.collectAsStateWithLifecycle().value else StreamStatus()
+        val locked = status.active || !loaded
+        val scroll = rememberScrollState()
+
+        Surface(color = Ink, modifier = Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(scroll).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("ON-AIR", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
+                        Text("Mobile • RTMP encoder", color = Color(0xFF9EADB9))
+                    }
+                    val live = status.phase == Phase.LIVE
+                    Surface(color = if (live) Color(0xFFB72135) else Panel, shape = MaterialTheme.shapes.small) {
+                        Text(status.phase.name, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontWeight = FontWeight.Bold)
+                    }
+                }
+                Card(colors = CardDefaults.cardColors(containerColor = Color.Black)) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(if (draft.portrait) 9f / 16 else if (draft.resolution == Resolution.SD) 4f / 3 else 16f / 9),
+                        contentAlignment = Alignment.Center) {
+                        AndroidView(factory = { ctx ->
+                            SurfaceView(ctx).apply {
+                                holder.addCallback(object : SurfaceHolder.Callback {
+                                    override fun surfaceCreated(h: SurfaceHolder) {
+                                        this@MainActivity.holder = h
+                                        connectSurface()
+                                    }
+                                    override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {
+                                        this@MainActivity.holder = h
+                                        service?.attachPreview(h.surface, width, height)
+                                    }
+                                    override fun surfaceDestroyed(h: SurfaceHolder) {
+                                        if (this@MainActivity.holder === h) {
+                                            service?.detachPreview()
+                                            this@MainActivity.holder = null
+                                        }
+                                    }
+                                })
+                            }
+                        }, modifier = Modifier.fillMaxSize())
+                        if (status.phase in setOf(Phase.IDLE, Phase.ERROR)) {
+                            Text("Kamera siap", color = Color.White)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Stat("DURASI", formatDuration(status.elapsedSeconds), Modifier.weight(1f))
+                    Stat("BITRATE", "${status.bitrateBps / 1000} kbps", Modifier.weight(1f))
+                    Stat("DATA", String.format(Locale.US, "%.1f MB", status.totalBytes / 1_000_000.0), Modifier.weight(1f))
+                }
+                Text(status.message, color = if (status.phase == Phase.ERROR) Accent else Light)
+                if (status.retryCount > 0) Text("Percobaan ulang: ${status.retryCount}", color = Color(0xFF9EADB9))
+                Button(
+                    onClick = {
+                        if (status.active) runningService?.stopSession()
+                        else {
+                            val snapshot = draft
+                            snapshot.validationError()?.let { feedback = it; return@Button }
+                            feedback = ""
+                            withPermissions(snapshot.audio, true) {
+                                lifecycleScope.launch { settings.save(snapshot) }
+                                service?.requestStart(snapshot)
+                            }
+                        }
+                    },
+                    enabled = runningService != null && loaded,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (status.active) Color(0xFFBA273A) else Accent)
+                ) { Text(if (status.active) "STOP STREAMING" else "START STREAMING", fontWeight = FontWeight.Bold) }
+                OutlinedButton(
+                    onClick = { val snapshot = draft; withPermissions(false, false) { service?.preview(snapshot) } },
+                    enabled = runningService != null && !locked, modifier = Modifier.fillMaxWidth()
+                ) { Text("Pratinjau kamera") }
+                HorizontalDivider(color = Color(0xFF344350))
+                Text("Pengaturan siaran", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    value = draft.endpoint,
+                    onValueChange = { draft = draft.copy(endpoint = it); feedback = "" },
+                    enabled = !locked,
+                    label = { Text("Alamat RTMP / RTMPS") },
+                    placeholder = { Text("rtmp://IP-VPS:1936/live/mobile-01") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    trailingIcon = { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Tutup" else "Lihat") } }
+                )
+                Text("URL lengkap dapat memuat kredensial. Masukkan secara privat; URL tidak disimpan. RTMP biasa tidak terenkripsi.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Choice("Resolusi", Resolution.entries.map { it.text }, draft.resolution.text, !locked, Modifier.weight(1f)) {
+                        draft = draft.copy(resolution = Resolution.entries.first { r -> r.text == it })
+                    }
+                    Choice("FPS", listOf("15", "25", "30", "60"), draft.fps.toString(), !locked, Modifier.weight(1f)) {
+                        draft = draft.copy(fps = it.toInt())
+                    }
+                }
+                Choice("Bitrate video", listOf("500", "1000", "1500", "2000", "2500", "3000", "4000"), draft.bitrateKbps.toString(), !locked, Modifier.fillMaxWidth()) {
+                    draft = draft.copy(bitrateKbps = it.toInt())
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Choice("Kamera", listOf("Belakang", "Depan"), if (draft.front) "Depan" else "Belakang", !locked, Modifier.weight(1f)) {
+                        draft = draft.copy(front = it == "Depan")
+                    }
+                    Choice("Orientasi video", listOf("Landscape", "Portrait"), if (draft.portrait) "Portrait" else "Landscape", !locked, Modifier.weight(1f)) {
+                        draft = draft.copy(portrait = it == "Portrait")
+                    }
+                }
+                Toggle("Mikrofon", "AAC mono • 128 kbps; input mengikuti rute Android", draft.audio, !locked) { draft = draft.copy(audio = it) }
+                Toggle("Automatic reconnect", "Percobaan ulang otomatis dengan jeda maksimum 30 detik", draft.reconnect, !locked) { draft = draft.copy(reconnect = it) }
+                Text("H.264 • Keyframe 2 detik • Encoder perangkat", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = {
+                    lifecycleScope.launch { settings.save(draft); feedback = "Pengaturan video dan audio tersimpan." }
+                }, enabled = !locked, modifier = Modifier.fillMaxWidth()) { Text("Simpan pengaturan") }
+                if (permissionFeedback.isNotEmpty()) Text(permissionFeedback, color = Accent)
+                if (feedback.isNotEmpty()) Text(feedback)
+                Text("v0.1.0 • Untuk pengujian", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Stat(label: String, value: String, modifier: Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(10.dp)) {
+            Text(label, color = Color(0xFF9EADB9), style = MaterialTheme.typography.labelSmall)
+            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun Choice(label: String, options: List<String>, selected: String, enabled: Boolean, modifier: Modifier, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier) {
+        Text(label, color = Color(0xFF9EADB9), style = MaterialTheme.typography.labelMedium)
+        Box {
+            OutlinedButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text(selected, modifier = Modifier.weight(1f)); Text("▾")
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Toggle(label: String, detail: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text(label, fontWeight = FontWeight.Medium)
+            Text(detail, color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked, change, enabled = enabled)
+    }
+}
+private fun formatDuration(s: Long): String =
+    String.format(Locale.US, "%02d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)
