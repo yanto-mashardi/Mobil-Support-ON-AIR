@@ -16,6 +16,7 @@ import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.input.sources.audio.NoAudioSource
 import com.pedro.encoder.input.sources.video.Camera2Source
 import com.pedro.encoder.utils.gl.AspectRatioMode
+import com.pedro.encoder.utils.ViewPort
 import com.pedro.library.generic.GenericStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,7 +52,7 @@ class StreamingService : Service() {
     private var accumulated = 0L
     private var actualBps = 0L
     private var currentRotation = 0
-    private var rotationCorrection = 0
+    private var cameraProfile: StreamConfig? = null
     private var orientationListener: OrientationEventListener? = null
     private var targetBps = 0
     private var congestedTicks = 0
@@ -62,16 +63,33 @@ class StreamingService : Service() {
     private var queuePercent = 0
 
     private fun applyCameraRotation() {
-        val rotation = (currentRotation + rotationCorrection) % 360
-        // Encoder shape remains as selected; GL fits the actual physical camera orientation.
-        engine?.getGlInterface()?.let {
+        val c = cameraProfile ?: return
+        val e = engine ?: return
+        val rotation = (currentRotation + c.rotationOffset) % 360
+        val sourcePortrait = isCameraPortrait(rotation)
+        val sourceWidth = if (sourcePortrait) c.resolution.height else c.resolution.width
+        val sourceHeight = if (sourcePortrait) c.resolution.width else c.resolution.height
+        val outputWidth = if (c.portrait) c.resolution.height else c.resolution.width
+        val outputHeight = if (c.portrait) c.resolution.width else c.resolution.height
+        fun viewport(w: Int, h: Int): ViewPort {
+            val v = cameraViewport(sourceWidth, sourceHeight, w, h, c.fillFrame)
+            return ViewPort(v.x, v.y, v.width, v.height)
+        }
+        e.getGlInterface().let {
             it.setCameraOrientation(rotation)
-            it.setIsPortrait(isCameraPortrait(rotation))
+            it.setIsPortrait(sourcePortrait)
+            // Override RootEncoder's default letterbox viewport for both output and preview.
+            it.setStreamViewPort(viewport(outputWidth, outputHeight))
+            it.setPreviewViewPort(if (previewWidth > 0 && previewHeight > 0)
+                viewport(previewWidth, previewHeight) else null)
         }
     }
 
-    fun rotatePreview90() {
-        rotationCorrection = (rotationCorrection + 90) % 360
+    fun setFraming(fill: Boolean, offset: Int) {
+        if (offset !in listOf(0, 90, 180, 270)) return
+        cameraProfile = cameraProfile?.copy(fillFrame = fill, rotationOffset = offset)
+        config = config?.copy(fillFrame = fill, rotationOffset = offset)
+        pending = pending?.copy(fillFrame = fill, rotationOffset = offset)
         applyCameraRotation()
     }
     private var foreground = false
@@ -127,6 +145,7 @@ class StreamingService : Service() {
         if (s.isValid && previewWidth > 0 && previewHeight > 0) {
             if (e.isOnPreview) e.getGlInterface().setPreviewResolution(previewWidth, previewHeight)
             else e.startPreview(s, previewWidth, previewHeight)
+            applyCameraRotation()
         }
     }
 
@@ -193,6 +212,7 @@ class StreamingService : Service() {
     }
 
     private fun createEngine(c: StreamConfig) {
+        cameraProfile = c
         val token = ++generation
         val camera = Camera2Source(this)
         if (c.front) camera.switchCamera()
@@ -387,6 +407,7 @@ class StreamingService : Service() {
         collectBytes()
         val current = engine
         engine = null
+        cameraProfile = null
         lastRawBytes = 0
         runCatching { current?.release() }
     }

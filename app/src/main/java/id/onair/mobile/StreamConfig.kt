@@ -19,7 +19,9 @@ data class StreamConfig(
     val audio: Boolean = true,
     val reconnect: Boolean = true,
     val portrait: Boolean = false,
-    val credentialsUnavailable: Boolean = false
+    val credentialsUnavailable: Boolean = false,
+    val fillFrame: Boolean = true,
+    val rotationOffset: Int = 0
 ) {
     fun validationError(): String? {
         if (credentialsUnavailable && (username.isBlank() || password.isBlank())) return "Isi kembali username dan password; penyimpanan lama tidak dapat dibaca."
@@ -34,6 +36,7 @@ data class StreamConfig(
         if (username.any { !it.isLetterOrDigit() && it !in "_-" } ||
             password.any { !it.isLetterOrDigit() && it !in "_-" })
             return "Gunakan kredensial alfanumerik, garis bawah, atau tanda minus."
+        if (rotationOffset !in listOf(0, 90, 180, 270)) return "Koreksi rotasi tidak valid."
         if (fps !in listOf(15, 25, 30, 60)) return "Pilihan FPS tidak valid."
         if (bitrateKbps !in 500..4000) return "Bitrate harus 500–4000 kbps."
         return null
@@ -75,6 +78,23 @@ fun cameraRotation(rawDegrees: Int, previous: Int): Int {
 }
 
 fun isCameraPortrait(rotation: Int) = rotation == 0 || rotation == 180
+
+data class FrameViewport(val x: Int, val y: Int, val width: Int, val height: Int)
+
+/** Map upright source into a fixed-size output. Fill crops centrally; Fit letterboxes.
+ * Use the same geometry for preview and encoder, preserving source aspect ratio. */
+fun cameraViewport(sourceWidth: Int, sourceHeight: Int, targetWidth: Int, targetHeight: Int,
+                   fill: Boolean): FrameViewport {
+    require(minOf(sourceWidth, sourceHeight, targetWidth, targetHeight) > 0)
+    val sx = targetWidth.toDouble() / sourceWidth
+    val sy = targetHeight.toDouble() / sourceHeight
+    val scale = if (fill) maxOf(sx, sy) else minOf(sx, sy)
+    val width = if (fill) kotlin.math.ceil(sourceWidth * scale).toInt().coerceAtLeast(targetWidth)
+                else kotlin.math.floor(sourceWidth * scale).toInt().coerceIn(1, targetWidth)
+    val height = if (fill) kotlin.math.ceil(sourceHeight * scale).toInt().coerceAtLeast(targetHeight)
+                 else kotlin.math.floor(sourceHeight * scale).toInt().coerceIn(1, targetHeight)
+    return FrameViewport((targetWidth - width) / 2, (targetHeight - height) / 2, width, height)
+}
 
 fun startingBitrate(maxBps: Int): Int = minOf(maxBps, 1_000_000)
 fun reduceBitrate(currentBps: Int, maxBps: Int): Int =

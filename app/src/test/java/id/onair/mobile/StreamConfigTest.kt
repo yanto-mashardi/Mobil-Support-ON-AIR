@@ -49,6 +49,26 @@ class StreamConfigTest {
         assertTrue(isCameraPortrait(0))
         assertFalse(isCameraPortrait(90))
     }
+    @Test fun fillsLandscapeWithoutDistortingPortraitInput() {
+        val landscape = cameraViewport(720, 1280, 1280, 720, true)
+        assertEquals(1280, landscape.width)
+        assertEquals(2276, landscape.height)
+        assertEquals(0, landscape.x)
+        assertEquals(-778, landscape.y)
+        val preview = cameraViewport(720, 1280, 640, 360, true)
+        assertEquals(640, preview.width)
+        assertTrue(preview.height >= 360)
+        assertTrue(preview.y < 0)
+        val fit = cameraViewport(720, 1280, 1280, 720, false)
+        assertEquals(405, fit.width)
+        assertEquals(720, fit.height)
+        assertEquals(FrameViewport(0, 0, 1280, 720), cameraViewport(1280, 720, 1280, 720, true))
+        val portrait = cameraViewport(1280, 720, 720, 1280, true)
+        assertEquals(1280, portrait.height)
+        assertEquals(2276, portrait.width)
+        assertTrue(portrait.x < 0)
+        assertTrue(StreamConfig().fillFrame)
+    }
     @Test fun adaptiveBitrateStaysWithinSelectedLimit() {
         assertEquals(1_000_000, startingBitrate(1_500_000))
         assertEquals(500_000, startingBitrate(500_000))

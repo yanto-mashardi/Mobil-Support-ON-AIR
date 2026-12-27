@@ -20,6 +20,8 @@ class SettingsStore(private val context: Context) {
     private val audio = booleanPreferencesKey("audio")
     private val retry = booleanPreferencesKey("retry")
     private val portrait = booleanPreferencesKey("portrait")
+    private val fillFrame = booleanPreferencesKey("fill_frame")
+    private val rotationOffset = intPreferencesKey("rotation_offset")
     val settings: Flow<StreamConfig> = context.streamSettings.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { p ->
@@ -37,9 +39,18 @@ class SettingsStore(private val context: Context) {
                 front = p[front] ?: false,
                 audio = p[audio] ?: true,
                 reconnect = p[retry] ?: true,
-                portrait = p[portrait] ?: false
+                portrait = p[portrait] ?: false,
+                fillFrame = p[fillFrame] ?: true,
+                rotationOffset = (p[rotationOffset] ?: 0).takeIf { it in listOf(0, 90, 180, 270) } ?: 0
             )
         }
+    suspend fun saveFraming(fill: Boolean, offset: Int) {
+        require(offset in listOf(0, 90, 180, 270))
+        context.streamSettings.edit { p ->
+            p[fillFrame] = fill
+            p[rotationOffset] = offset
+        }
+    }
     suspend fun save(c: StreamConfig) {
         require(c.validationError() == null)
         context.streamSettings.edit { p ->
@@ -54,6 +65,8 @@ class SettingsStore(private val context: Context) {
             p[audio] = c.audio
             p[retry] = c.reconnect
             p[portrait] = c.portrait
+            p[fillFrame] = c.fillFrame
+            p[rotationOffset] = c.rotationOffset
         }
     }
 }

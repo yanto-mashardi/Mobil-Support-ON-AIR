@@ -220,8 +220,25 @@ class MainActivity : ComponentActivity() {
                 if (status.active && status.targetBitrateKbps > 0)
                     Text("Target video adaptif: ${status.targetBitrateKbps} kbps • Antrean: ${status.queuePercent}%", color = Color(0xFF9EADB9))
                 if (status.active || status.phase == Phase.PREVIEW) {
-                    OutlinedButton(onClick = { runningService?.rotatePreview90() },
-                        modifier = Modifier.fillMaxWidth()) { Text("Koreksi rotasi 90°") }
+                    fun applyFraming(fill: Boolean, offset: Int) {
+                        draft = draft.copy(fillFrame = fill, rotationOffset = offset)
+                        runningService?.setFraming(fill, offset)
+                        lifecycleScope.launch {
+                            try { settings.saveFraming(fill, offset) }
+                            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (_: Exception) { feedback = "Pengaturan bingkai tidak tersimpan." }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { applyFraming(draft.fillFrame, (draft.rotationOffset + 90) % 360) },
+                            modifier = Modifier.weight(1f)) { Text("Putar +90°") }
+                        OutlinedButton(onClick = { applyFraming(draft.fillFrame, 0) },
+                            modifier = Modifier.weight(1f)) { Text("Reset rotasi") }
+                    }
+                    OutlinedButton(onClick = { applyFraming(!draft.fillFrame, draft.rotationOffset) },
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(if (draft.fillFrame) "Isi penuh • tanpa sisi hitam" else "Tampilkan utuh • boleh ada sisi hitam")
+                    }
                 }
                 Button(
                     onClick = {
@@ -306,7 +323,11 @@ class MainActivity : ComponentActivity() {
                         draft = draft.copy(portrait = it == "Portrait")
                     }
                 }
-                Text("Rotasi mengikuti posisi fisik HP. Landscape penuh saat HP mendatar; bitrate menyesuaikan jaringan hingga batas pilihan.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
+                Choice("Bingkai video", listOf("Isi penuh", "Tampilkan utuh"), if (draft.fillFrame) "Isi penuh" else "Tampilkan utuh", !locked, Modifier.fillMaxWidth()) {
+                    draft = draft.copy(fillFrame = it == "Isi penuh")
+                    runningService?.setFraming(draft.fillFrame, draft.rotationOffset)
+                }
+                Text("Rotasi mengikuti posisi fisik HP. Isi penuh memotong bagian tepi jika posisi HP berbeda dari format output. Landscape dengan HP mendatar menampilkan bidang lebih luas.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
                 Toggle("Mikrofon", "AAC mono • 128 kbps; input mengikuti rute Android", draft.audio, !locked) { draft = draft.copy(audio = it) }
                 Toggle("Automatic reconnect", "Setelah video mulai dikirim, gangguan jaringan dicoba ulang otomatis. Penolakan autentikasi menghentikan koneksi.", draft.reconnect, !locked) { draft = draft.copy(reconnect = it) }
                 Text("H.264 • Keyframe 2 detik • Encoder perangkat", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)

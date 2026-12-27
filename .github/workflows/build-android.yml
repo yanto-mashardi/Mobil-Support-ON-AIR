@@ -29,11 +29,11 @@ jobs:
       - name: Unit tests and debug APK
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk ON-AIR-Mobile-v0.1.4-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk ON-AIR-Mobile-v0.1.5-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: ON-AIR-Mobile-v0.1.4-debug
-          path: ON-AIR-Mobile-v0.1.4-debug.apk
+          name: ON-AIR-Mobile-v0.1.5-debug
+          path: ON-AIR-Mobile-v0.1.5-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
