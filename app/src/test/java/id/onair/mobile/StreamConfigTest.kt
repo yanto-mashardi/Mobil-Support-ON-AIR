@@ -39,6 +39,25 @@ class StreamConfigTest {
         assertNotNull(lost.validationError())
         assertNull(lost.copy(username = "mobile", password = "valid").validationError())
     }
+    @Test fun rotatingCameraSeparatesPhysicalPositionFromOutputShape() {
+        assertEquals(0, cameraRotation(2, 270))
+        assertEquals(90, cameraRotation(92, 0))
+        assertEquals(270, cameraRotation(272, 0))
+        assertEquals(180, cameraRotation(181, 0))
+        assertEquals(0, cameraRotation(45, 0))
+        assertEquals(90, cameraRotation(-1, 90))
+        assertTrue(isCameraPortrait(0))
+        assertFalse(isCameraPortrait(90))
+    }
+    @Test fun adaptiveBitrateStaysWithinSelectedLimit() {
+        assertEquals(1_000_000, startingBitrate(1_500_000))
+        assertEquals(500_000, startingBitrate(500_000))
+        assertEquals(750_000, reduceBitrate(1_000_000, 1_500_000))
+        assertEquals(500_000, reduceBitrate(550_000, 1_500_000))
+        assertEquals(1_500_000, recoverBitrate(1_480_000, 1_500_000))
+        assertEquals("Waktu tunggu jaringan habis", connectionFailureSummary("Socket timeout"))
+        assertFalse(connectionFailureSummary("rtmp://secret").contains("secret"))
+    }
     @Test fun backoffAndAuthentication() {
         assertEquals(listOf(2000L,5000L,10000L,20000L,30000L,30000L), (0..5).map(::reconnectDelayMs))
         assertTrue(isAuthFailure("Authentication failed"))

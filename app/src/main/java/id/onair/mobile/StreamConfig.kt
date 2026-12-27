@@ -65,6 +65,36 @@ fun shouldRetry(failureStreak: Int, publishedOnce: Boolean): Boolean =
 
 fun isAuthFailure(reason: String): Boolean = listOf("auth", "unauthorized", "forbidden", "badname", "malformed", "denied").any { it in reason.lowercase() }
 
+// RootEncoder uses physical orientation for its GL viewport, independent of encoder dimensions.
+// Ignore flat/ambiguous positions instead of flipping repeatedly near quadrant boundaries.
+fun cameraRotation(rawDegrees: Int, previous: Int): Int {
+    if (rawDegrees !in 0..359) return previous
+    val candidate = ((rawDegrees + 45) / 90 * 90) % 360
+    val delta = kotlin.math.abs(rawDegrees - candidate)
+    return if (minOf(delta, 360 - delta) <= 30) candidate else previous
+}
+
+fun isCameraPortrait(rotation: Int) = rotation == 0 || rotation == 180
+
+fun startingBitrate(maxBps: Int): Int = minOf(maxBps, 1_000_000)
+fun reduceBitrate(currentBps: Int, maxBps: Int): Int =
+    (currentBps * 3 / 4).coerceIn(minOf(500_000, maxBps), maxBps)
+fun recoverBitrate(currentBps: Int, maxBps: Int): Int =
+    (currentBps + 100_000).coerceAtMost(maxBps)
+
+fun connectionFailureSummary(reason: String): String {
+    val message = reason.lowercase()
+    return when {
+        "timeout" in message || "timed out" in message -> "Waktu tunggu jaringan habis"
+        "broken pipe" in message || "reset" in message || "eof" in message -> "Sambungan TCP terputus"
+        "refused" in message -> "Koneksi ditolak server"
+        "no response" in message -> "Server tidak merespons"
+        "send packet" in message -> "Pengiriman paket gagal"
+        "handshake" in message -> "Handshake RTMP gagal"
+        else -> "Koneksi RTMP terputus"
+    }
+}
+
 enum class Phase { IDLE, PREVIEW, CONNECTING, LIVE, RETRYING, ERROR }
 data class StreamStatus(
     val phase: Phase = Phase.IDLE,
@@ -72,7 +102,10 @@ data class StreamStatus(
     val elapsedSeconds: Long = 0,
     val bitrateBps: Long = 0,
     val totalBytes: Long = 0,
-    val retryCount: Int = 0
+    val retryCount: Int = 0,
+    val lastFailure: String = "",
+    val targetBitrateKbps: Int = 0,
+    val queuePercent: Int = 0
 ) {
     val active: Boolean get() = phase in setOf(Phase.CONNECTING, Phase.LIVE, Phase.RETRYING)
 }

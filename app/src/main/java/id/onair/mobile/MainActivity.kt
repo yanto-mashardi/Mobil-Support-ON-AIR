@@ -216,6 +216,13 @@ class MainActivity : ComponentActivity() {
                 }
                 Text(status.message, color = if (status.phase == Phase.ERROR) Accent else Light)
                 if (status.retryCount > 0) Text("Percobaan ulang: ${status.retryCount}", color = Color(0xFF9EADB9))
+                if (status.lastFailure.isNotBlank()) Text("Gangguan terakhir: ${status.lastFailure}", color = Accent)
+                if (status.active && status.targetBitrateKbps > 0)
+                    Text("Target video adaptif: ${status.targetBitrateKbps} kbps • Antrean: ${status.queuePercent}%", color = Color(0xFF9EADB9))
+                if (status.active || status.phase == Phase.PREVIEW) {
+                    OutlinedButton(onClick = { runningService?.rotatePreview90() },
+                        modifier = Modifier.fillMaxWidth()) { Text("Koreksi rotasi 90°") }
+                }
                 Button(
                     onClick = {
                         if (status.active) runningService?.stopSession()
@@ -288,7 +295,7 @@ class MainActivity : ComponentActivity() {
                         draft = draft.copy(fps = it.toInt())
                     }
                 }
-                Choice("Bitrate video", listOf("500", "1000", "1500", "2000", "2500", "3000", "4000"), draft.bitrateKbps.toString(), !locked, Modifier.fillMaxWidth()) {
+                Choice("Batas bitrate video", listOf("500", "1000", "1500", "2000", "2500", "3000", "4000"), draft.bitrateKbps.toString(), !locked, Modifier.fillMaxWidth()) {
                     draft = draft.copy(bitrateKbps = it.toInt())
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -299,6 +306,7 @@ class MainActivity : ComponentActivity() {
                         draft = draft.copy(portrait = it == "Portrait")
                     }
                 }
+                Text("Rotasi mengikuti posisi fisik HP. Landscape penuh saat HP mendatar; bitrate menyesuaikan jaringan hingga batas pilihan.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
                 Toggle("Mikrofon", "AAC mono • 128 kbps; input mengikuti rute Android", draft.audio, !locked) { draft = draft.copy(audio = it) }
                 Toggle("Automatic reconnect", "Setelah video mulai dikirim, gangguan jaringan dicoba ulang otomatis. Penolakan autentikasi menghentikan koneksi.", draft.reconnect, !locked) { draft = draft.copy(reconnect = it) }
                 Text("H.264 • Keyframe 2 detik • Encoder perangkat", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)

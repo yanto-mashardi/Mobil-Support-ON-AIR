@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.*
 import android.view.Surface
+import android.view.OrientationEventListener
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -49,6 +50,30 @@ class StreamingService : Service() {
     private var lastRawBytes = 0L
     private var accumulated = 0L
     private var actualBps = 0L
+    private var currentRotation = 0
+    private var rotationCorrection = 0
+    private var orientationListener: OrientationEventListener? = null
+    private var targetBps = 0
+    private var congestedTicks = 0
+    private var clearTicks = 0
+    private var lastDropped = 0L
+    private var lastStatsAt = 0L
+    private var lastFailure = ""
+    private var queuePercent = 0
+
+    private fun applyCameraRotation() {
+        val rotation = (currentRotation + rotationCorrection) % 360
+        // Encoder shape remains as selected; GL fits the actual physical camera orientation.
+        engine?.getGlInterface()?.let {
+            it.setCameraOrientation(rotation)
+            it.setIsPortrait(isCameraPortrait(rotation))
+        }
+    }
+
+    fun rotatePreview90() {
+        rotationCorrection = (rotationCorrection + 90) % 360
+        applyCameraRotation()
+    }
     private var foreground = false
     private var previewSurface: Surface? = null
     private var previewWidth = 0
@@ -60,6 +85,15 @@ class StreamingService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "ON-AIR streaming", NotificationManager.IMPORTANCE_LOW)
         )
+        orientationListener = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                val next = cameraRotation(orientation, currentRotation)
+                if (next != currentRotation) {
+                    currentRotation = next
+                    applyCameraRotation()
+                }
+            }
+        }.also { if (it.canDetectOrientation()) it.enable() }
         handler.post(ticker)
     }
     override fun onBind(intent: Intent?): IBinder = binder
@@ -146,6 +180,8 @@ class StreamingService : Service() {
                     failureStreak = 0
                     publishedOnce = false
                     accumulated = 0
+                    lastFailure = ""
+                    targetBps = startingBitrate(c.bitrateKbps * 1000)
                     startAttempt()
                 } catch (_: Exception) {
                     finish(Phase.ERROR, "Izin layanan kamera/mikrofon belum tersedia.")
@@ -165,11 +201,10 @@ class StreamingService : Service() {
         engine = e
         e.setVideoCodec(VideoCodec.H264)
         e.setAudioCodec(AudioCodec.AAC)
-        check(e.prepareVideo(c.resolution.width, c.resolution.height, c.bitrateKbps * 1000,
+        check(e.prepareVideo(c.resolution.width, c.resolution.height, if (wanted) targetBps else c.bitrateKbps * 1000,
             c.fps, 2, if (c.portrait) 90 else 0))
         e.getGlInterface().setAspectRatioMode(AspectRatioMode.Adjust)
-        e.getGlInterface().setIsPortrait(c.portrait)
-        e.getGlInterface().setCameraOrientation(if (c.portrait) 0 else 270)
+        applyCameraRotation()
         check(e.prepareAudio(44100, false, 128_000))
         e.getStreamClient().setLogs(false)
         e.getStreamClient().setSocketTimeout(20_000)
@@ -185,6 +220,11 @@ class StreamingService : Service() {
         handshake = false
         lastVideoFrames = 0L
         firstVideoAt = 0L
+        congestedTicks = 0
+        clearTicks = 0
+        lastDropped = 0L
+        queuePercent = 0
+        lastStatsAt = SystemClock.elapsedRealtime()
         report(Phase.CONNECTING, "Menghubungkan ke server…")
         try {
             createEngine(c)
@@ -211,16 +251,17 @@ class StreamingService : Service() {
             // RootEncoder may include endpoints in error strings; never surface/log raw reason.
             if (isAuthFailure(reason))
                 finish(Phase.ERROR, "Server menolak autentikasi atau path. Periksa pengaturan.")
-            else scheduleRetry()
+            else scheduleRetry(connectionFailureSummary(reason))
         }
-        override fun onDisconnect() = post { scheduleRetry() }
+        override fun onDisconnect() = post { scheduleRetry("Sambungan RTMP terputus") }
         override fun onAuthError() = post { finish(Phase.ERROR, "Autentikasi RTMP ditolak.") }
         override fun onAuthSuccess() = Unit
-        override fun onNewBitrate(bitrate: Long) = post { actualBps = bitrate.coerceAtLeast(0) }
+        override fun onNewBitrate(bitrate: Long) = Unit
     }
 
-    private fun scheduleRetry() {
+    private fun scheduleRetry(reason: String) {
         if (!wanted || retryTask != null) return
+        lastFailure = reason
         if (config?.reconnect != true) {
             finish(Phase.ERROR, "Koneksi terputus. Tekan Hubungkan untuk mencoba kembali.")
             return
@@ -229,12 +270,14 @@ class StreamingService : Service() {
             finish(Phase.ERROR, "Tiga percobaan gagal. Periksa server, path, username/password dan apakah path sudah digunakan.")
             return
         }
+        if (publishedOnce) config?.let { targetBps = reduceBitrate(targetBps, it.bitrateKbps * 1000) }
         releaseEngine()
         actualBps = 0
         lastRawBytes = 0
+        queuePercent = 0
         val delay = reconnectDelayMs(failureStreak - 1)
         retryCount++
-        report(Phase.RETRYING, "Koneksi terputus. Coba lagi dalam ${delay / 1000} detik.")
+        report(Phase.RETRYING, "$reason. Coba lagi dalam ${delay / 1000} detik.")
         val task = Runnable { retryTask = null; startAttempt() }
         retryTask = task
         handler.postDelayed(task, delay)
@@ -251,10 +294,13 @@ class StreamingService : Service() {
     private val ticker = object : Runnable {
         override fun run() {
             if (wanted) {
-                collectBytes()
+                val bytes = collectBytes()
                 val now = SystemClock.elapsedRealtime()
+                val interval = (now - lastStatsAt).coerceAtLeast(1)
+                lastStatsAt = now
+                actualBps = bytes * 8000 / interval
                 val frames = runCatching { engine?.getStreamClient()?.getSentVideoFrames() ?: 0L }.getOrDefault(0L)
-                if (handshake && frames > lastVideoFrames) {
+                if (handshake && bytes > 0 && frames > lastVideoFrames) {
                     publishedOnce = true
                     lastVideoFrames = frames
                     lastActivity = now
@@ -265,17 +311,55 @@ class StreamingService : Service() {
                     if (firstVideoAt > 0 && now - firstVideoAt >= 30_000) failureStreak = 0
                 }
                 val phase = state.value.phase
+                if (phase == Phase.LIVE) adaptBitrate(bytes > 0)
                 if (phase in setOf(Phase.LIVE, Phase.CONNECTING) && now - lastActivity >= 35_000L) {
-                    scheduleRetry()
+                    scheduleRetry("Tidak ada progres video terkirim selama 35 detik")
                 } else {
                     mutableState.value = state.value.copy(
                         elapsedSeconds = (now - started) / 1000,
                         bitrateBps = if (phase == Phase.LIVE) actualBps else 0,
-                        totalBytes = accumulated, retryCount = retryCount
+                        totalBytes = accumulated, retryCount = retryCount,
+                        lastFailure = lastFailure, targetBitrateKbps = targetBps / 1000, queuePercent = queuePercent
                     )
                 }
             }
             handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun adaptBitrate(progress: Boolean) {
+        val e = engine ?: return
+        val max = config?.bitrateKbps?.times(1000) ?: return
+        val client = e.getStreamClient()
+        runCatching {
+            val cache = client.getCacheSize()
+            queuePercent = if (cache > 0) (client.getItemsInCache() * 100 / cache).coerceIn(0, 100) else 0
+            val dropped = client.getDroppedVideoFrames()
+            val congested = client.hasCongestion(20f) || dropped > lastDropped
+            lastDropped = dropped
+            if (congested) {
+                congestedTicks++
+                clearTicks = 0
+            } else if (progress && queuePercent < 5) {
+                congestedTicks = 0
+                clearTicks++
+            } else {
+                congestedTicks = 0
+                clearTicks = 0
+            }
+            val next = when {
+                congestedTicks >= 3 -> reduceBitrate(targetBps, max)
+                clearTicks >= 20 -> recoverBitrate(targetBps, max)
+                else -> targetBps
+            }
+            if (congestedTicks >= 3 || clearTicks >= 20) {
+                congestedTicks = 0
+                clearTicks = 0
+            }
+            if (next != targetBps) {
+                e.setVideoBitrateOnFly(next)
+                targetBps = next
+            }
         }
     }
 
@@ -311,7 +395,7 @@ class StreamingService : Service() {
         mutableState.value = StreamStatus(phase, message,
             if (started > 0L) (SystemClock.elapsedRealtime() - started) / 1000 else 0,
             if (phase == Phase.LIVE) actualBps else 0,
-            accumulated, retryCount)
+            accumulated, retryCount, lastFailure, targetBps / 1000, queuePercent)
         if (foreground) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification())
     }
 
@@ -335,6 +419,8 @@ class StreamingService : Service() {
         wanted = false
         mutableScreenAwake.value = true
         pending = null
+        orientationListener?.disable()
+        orientationListener = null
         handler.removeCallbacksAndMessages(null)
         releaseEngine()
         wakeLock?.let { if (it.isHeld) it.release() }

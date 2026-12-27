@@ -18,7 +18,7 @@ Aplikasi Android untuk mengirim video dan audio kamera langsung ke MediaMTX mela
 
 1. Buka tab **Actions** repository ini.
 2. Pilih workflow *Build Android APK* pada commit terbaru; pastikan semua langkah sukses.
-3. Ambil artifact **ON-AIR-Mobile-v0.1.3-debug**, ekstrak ZIP, instal APK di Android 8.0 (API 26) atau lebih baru.
+3. Ambil artifact **ON-AIR-Mobile-v0.1.4-debug**, ekstrak ZIP, instal APK di Android 8.0 (API 26) atau lebih baru.
 4. Beri izin kamera; berikan izin mikrofon bila audio hendak dikirim. Izinkan notifikasi agar kontrol Stop mudah dijangkau.
 5. Masukkan URL publisher yang sah, pilih **Pratinjau kamera**, lalu **START STREAMING**.
 6. Tekan **STOP STREAMING** di aplikasi atau notifikasi untuk menghentikan kamera, mikrofon, jaringan, dan wake lock.
@@ -80,3 +80,6 @@ APK. Subsequent upgrades must use the same package, signer, and increasing versi
 
 ## v0.1.3 — Kontrol layar dan pembaruan
 Saat streaming, layar tetap aktif. Tombol MATIKAN LAYAR / HEMAT BATERAI meredupkan layar, menyembunyikan preview dan mengizinkan timeout layar Android. Tekan tombol daya HP untuk mematikan layar segera. Setelah membuka kunci, pilih AKTIFKAN LAYAR untuk kembali ke kontrol. Streaming foreground tetap aktif; verifikasi pada perangkat fisik, khususnya pembatasan baterai OEM. Tombol periksa pembaruan memakai API GitHub publik, tidak meminta token, dan menampilkan hasil jika belum ada APK resmi.
+
+## v0.1.4 — Rotasi fisik dan stabilitas pengiriman
+Format encoder tetap portrait/landscape sesuai profil. Rotasi GL mengikuti sensor posisi HP; saat kamera tegak dengan output landscape, tampilan dipaskan dengan bidang kosong agar tidak miring atau berubah rasio. Koreksi 90° tersedia saat preview/stream. Bitrate pilihan adalah batas maksimum; start hingga 1000 kbps, turun saat antrean penuh/frame terbuang, naik perlahan saat stabil. Gangguan terakhir ditampilkan tanpa membocorkan endpoint, dan watchdog mengukur progres frame serta byte. Uji orientasi dan jaringan nyata tetap diperlukan.
