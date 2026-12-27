@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.IBinder
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -122,9 +124,50 @@ class MainActivity : ComponentActivity() {
         }
         val runningService = service
         val status = if (runningService != null) runningService.state.collectAsStateWithLifecycle().value else StreamStatus()
+        val screenAwake = if (runningService != null) runningService.screenAwake.collectAsStateWithLifecycle().value else true
+        val dimmed = status.active && !screenAwake
+        val keepAwake = status.active && screenAwake
+        DisposableEffect(keepAwake, dimmed) {
+            val originalBrightness = window.attributes.screenBrightness
+            if (keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (dimmed) window.attributes = window.attributes.apply { screenBrightness = 0.01f }
+            onDispose {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                window.attributes = window.attributes.apply { screenBrightness = originalBrightness }
+            }
+        }
+        BackHandler(enabled = dimmed) { runningService?.setScreenAwake(true) }
+
+        var checkingUpdate by remember { mutableStateOf(false) }
+        var updateResult by remember { mutableStateOf<UpdateResult?>(null) }
+        val installedVersion = remember {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
+        }
         val locked = status.active || !loaded || saving
         val scroll = rememberScrollState()
 
+        if (dimmed) {
+            Surface(color = Color.Black, modifier = Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
+                    Text("ON-AIR • ${if (status.phase == Phase.LIVE) "MENGIRIM" else status.phase.name}",
+                        color = Light, fontWeight = FontWeight.Bold)
+                    Text(formatDuration(status.elapsedSeconds), color = Light)
+                    Spacer(Modifier.height(20.dp))
+                    Text("Layar redup • Siaran tetap berjalan", color = Light)
+                    Text("Layar mati mengikuti timeout HP, atau tekan tombol daya untuk mematikan sekarang.",
+                        color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = { runningService?.setScreenAwake(true) },
+                        modifier = Modifier.fillMaxWidth()) { Text("AKTIFKAN LAYAR") }
+                    OutlinedButton(onClick = { runningService?.stopSession() },
+                        modifier = Modifier.fillMaxWidth()) { Text("PUTUSKAN SIARAN") }
+                }
+            }
+            return
+        }
         Surface(color = Ink, modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(scroll).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -205,6 +248,12 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = if (status.active) Color(0xFFBA273A) else Accent)
                 ) { Text(if (status.active) "PUTUSKAN" else if (saving) "MENYIMPAN…" else "HUBUNGKAN", fontWeight = FontWeight.Bold) }
+                if (status.active) {
+                    OutlinedButton(onClick = { reveal = false; runningService?.setScreenAwake(false) },
+                        modifier = Modifier.fillMaxWidth()) { Text("MATIKAN LAYAR / HEMAT BATERAI") }
+                    Text("Layar tetap aktif selama siaran. Mode hemat meredupkan layar dan mengizinkan layar mati tanpa menghentikan streaming.",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
+                }
                 OutlinedButton(
                     onClick = { val snapshot = draft; withPermissions(false, false) { service?.preview(snapshot) } },
                     enabled = runningService != null && !locked, modifier = Modifier.fillMaxWidth()
@@ -230,7 +279,7 @@ class MainActivity : ComponentActivity() {
                     visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     trailingIcon = { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Tutup" else "Lihat") } })
-                Text("Pengaturan dan login disimpan terenkripsi di HP. RTMP biasa tidak terenkripsi saat dikirim.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
+                Text("Login disimpan terenkripsi di HP. RTMP biasa tidak terenkripsi saat dikirim.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Choice("Resolusi", Resolution.entries.map { it.text }, draft.resolution.text, !locked, Modifier.weight(1f)) {
                         draft = draft.copy(resolution = Resolution.entries.first { r -> r.text == it })
@@ -273,8 +322,26 @@ class MainActivity : ComponentActivity() {
                     }
                 }, enabled = !locked, modifier = Modifier.fillMaxWidth()) { Text("Simpan pengaturan") }
                 }
-                OutlinedButton(onClick = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/yanto-mashardi/Mobil-Support-ON-AIR/releases/latest"))) }.onFailure { feedback = "Buka halaman Releases GitHub secara manual." } }, modifier = Modifier.fillMaxWidth()) { Text("Periksa pembaruan APK") }
-                Text("v0.1.2 • Konfirmasi stream di dashboard VPS", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = {
+                    checkingUpdate = true
+                    updateResult = null
+                    lifecycleScope.launch {
+                        try { updateResult = ReleaseChecker.check(installedVersion) }
+                        finally { checkingUpdate = false }
+                    }
+                }, enabled = !checkingUpdate && !status.active, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (checkingUpdate) "Memeriksa…" else "Periksa pembaruan APK")
+                }
+                updateResult?.let { result ->
+                    Text(result.message, color = Light)
+                    result.releaseUrl?.let { url ->
+                        Button(onClick = {
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                                .onFailure { updateResult = UpdateResult("Tidak dapat membuka browser. Buka GitHub Releases secara manual.") }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Unduh APK rilis") }
+                    }
+                }
+                Text("v$installedVersion • Konfirmasi stream di dashboard VPS", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
             }
         }
     }

@@ -4,7 +4,7 @@ Use a trusted personal Linux/WSL computer with Java 17 (keytool), GitHub CLI,
 Git and GNU coreutils. A VPS is a fallback only when the owner can secure it
 and make an encrypted offline backup. Do not create the production key in CI.
 
-1. Authenticate GitHub CLI to the owner account: `gh auth login --hostname github.com --web --git-protocol https`.
+1. The setup script prompts for GitHub CLI authentication if needed. On a headless VPS, open https://github.com/login/device on a phone or personal computer, enter the fresh code displayed in the terminal and authorize. Do not cancel the waiting terminal.
 2. Clone this repository into a normal working directory, then run
    `bash scripts/setup-signing.sh` from the approved main branch.
 3. Choose a unique strong password (at least 12 characters), retain it in a

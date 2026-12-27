@@ -26,6 +26,12 @@ class StreamingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val mutableState = MutableStateFlow(StreamStatus())
     val state = mutableState.asStateFlow()
+    private val mutableScreenAwake = MutableStateFlow(true)
+    val screenAwake = mutableScreenAwake.asStateFlow()
+
+    fun setScreenAwake(awake: Boolean) {
+        if (state.value.active) mutableScreenAwake.value = awake
+    }
     private var engine: GenericStream? = null
     private var config: StreamConfig? = null
     private var pending: StreamConfig? = null
@@ -108,6 +114,7 @@ class StreamingService : Service() {
         if (wanted || pending != null) return
         c.validationError()?.let { report(Phase.ERROR, it); return }
         pending = c
+        mutableScreenAwake.value = true
         report(Phase.CONNECTING, "Menyiapkan encoder…")
         try {
             ContextCompat.startForegroundService(this, Intent(this, StreamingService::class.java).setAction(START))
@@ -276,6 +283,7 @@ class StreamingService : Service() {
 
     private fun finish(phase: Phase, message: String) {
         wanted = false
+        mutableScreenAwake.value = true
         pending = null
         retryTask?.let { handler.removeCallbacks(it) }
         retryTask = null
@@ -325,6 +333,7 @@ class StreamingService : Service() {
 
     override fun onDestroy() {
         wanted = false
+        mutableScreenAwake.value = true
         pending = null
         handler.removeCallbacksAndMessages(null)
         releaseEngine()

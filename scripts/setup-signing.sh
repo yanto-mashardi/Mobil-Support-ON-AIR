@@ -13,7 +13,12 @@ for cmd in gh keytool sha256sum base64; do
   command -v "$cmd" >/dev/null || { echo "Missing dependency: $cmd" >&2; exit 1; }
 done
 [[ -t 0 ]] || { echo "Run interactively from a trusted terminal." >&2; exit 1; }
-gh auth status --hostname github.com
+if ! gh auth status --hostname github.com; then
+  echo "Login GitHub satu kali. Pada VPS, buka https://github.com/login/device di HP atau komputer."
+  echo "Masukkan kode baru yang muncul pada terminal, lalu Authorize. Jangan tekan Ctrl+C."
+  gh auth login --hostname github.com --web --git-protocol https
+  gh auth status --hostname github.com
+fi
 pin=$(gh variable list -R "$repo" --json name,value --jq '.[] | select(.name=="ON_AIR_SIGNER_SHA256") | .value')
 existing=$(gh secret list -R "$repo" --json name --jq '.[].name')
 if [[ -z "$pin" ]] && grep -q '^ON_AIR_KEY' <<< "$existing"; then
