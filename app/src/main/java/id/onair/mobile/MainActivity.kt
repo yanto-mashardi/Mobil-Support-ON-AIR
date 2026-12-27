@@ -128,11 +128,11 @@ class MainActivity : ComponentActivity() {
                     }
                     val live = status.phase == Phase.LIVE
                     Surface(color = if (live) Color(0xFFB72135) else Panel, shape = MaterialTheme.shapes.small) {
-                        Text(status.phase.name, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontWeight = FontWeight.Bold)
+                        Text(if (live) "MENGIRIM" else status.phase.name, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontWeight = FontWeight.Bold)
                     }
                 }
                 Card(colors = CardDefaults.cardColors(containerColor = Color.Black)) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(if (draft.portrait) 9f / 16 else if (draft.resolution == Resolution.SD) 4f / 3 else 16f / 9),
+                    Box(Modifier.fillMaxWidth().aspectRatio(draft.previewRatio),
                         contentAlignment = Alignment.Center) {
                         AndroidView(factory = { ctx ->
                             SurfaceView(ctx).apply {
@@ -189,18 +189,19 @@ class MainActivity : ComponentActivity() {
                 ) { Text("Pratinjau kamera") }
                 HorizontalDivider(color = Color(0xFF344350))
                 Text("Pengaturan siaran", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(
-                    value = draft.endpoint,
-                    onValueChange = { draft = draft.copy(endpoint = it); feedback = "" },
-                    enabled = !locked,
-                    label = { Text("Alamat RTMP / RTMPS") },
-                    placeholder = { Text("rtmp://IP-VPS:1936/live/mobile-01") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                OutlinedTextField(value = draft.server, onValueChange = { draft = draft.copy(server = it); feedback = "" },
+                    enabled = !locked, label = { Text("Server VPS") }, placeholder = { Text("rtmp://IP-VPS:1936") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                OutlinedTextField(value = draft.path, onValueChange = { draft = draft.copy(path = it); feedback = "" },
+                    enabled = !locked, label = { Text("Path stream") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = draft.username, onValueChange = { draft = draft.copy(username = it); feedback = "" },
+                    enabled = !locked, label = { Text("Username RTMP") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = draft.password, onValueChange = { draft = draft.copy(password = it); feedback = "" },
+                    enabled = !locked, label = { Text("Password RTMP") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    trailingIcon = { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Tutup" else "Lihat") } }
-                )
-                Text("URL lengkap dapat memuat kredensial. Masukkan secara privat; URL tidak disimpan. RTMP biasa tidak terenkripsi.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Tutup" else "Lihat") } })
+                Text("Server dan path dapat disimpan. Username/password hanya berlaku selama sesi aplikasi. RTMP biasa tidak terenkripsi.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Choice("Resolusi", Resolution.entries.map { it.text }, draft.resolution.text, !locked, Modifier.weight(1f)) {
                         draft = draft.copy(resolution = Resolution.entries.first { r -> r.text == it })
@@ -221,14 +222,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Toggle("Mikrofon", "AAC mono • 128 kbps; input mengikuti rute Android", draft.audio, !locked) { draft = draft.copy(audio = it) }
-                Toggle("Automatic reconnect", "Percobaan ulang otomatis dengan jeda maksimum 30 detik", draft.reconnect, !locked) { draft = draft.copy(reconnect = it) }
+                Toggle("Automatic reconnect", "Maksimum 3 kegagalan berturut-turut; penolakan autentikasi langsung berhenti", draft.reconnect, !locked) { draft = draft.copy(reconnect = it) }
                 Text("H.264 • Keyframe 2 detik • Encoder perangkat", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = {
-                    lifecycleScope.launch { settings.save(draft); feedback = "Pengaturan video dan audio tersimpan." }
+                    val error = draft.validationError()
+                    if (error != null) feedback = error else lifecycleScope.launch { settings.save(draft); feedback = "Pengaturan tersimpan (tanpa kredensial)." }
                 }, enabled = !locked, modifier = Modifier.fillMaxWidth()) { Text("Simpan pengaturan") }
                 if (permissionFeedback.isNotEmpty()) Text(permissionFeedback, color = Accent)
                 if (feedback.isNotEmpty()) Text(feedback)
-                Text("v0.1.0 • Untuk pengujian", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/yanto-mashardi/Mobil-Support-ON-AIR/releases/latest"))) }.onFailure { feedback = "Buka halaman Releases GitHub secara manual." } }, modifier = Modifier.fillMaxWidth()) { Text("Periksa pembaruan APK") }
+                Text("v0.1.1 • Konfirmasi stream di dashboard VPS", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
             }
         }
     }

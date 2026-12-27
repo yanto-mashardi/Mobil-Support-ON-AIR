@@ -62,3 +62,11 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 - RootEncoder **2.6.5**, pinned untuk konsistensi toolchain dan API yang diperiksa pada tag upstream. Dependency Apache-2.0: [RootEncoder](https://github.com/pedroSG94/RootEncoder/tree/2.6.5). Gradle Wrapper resmi berasal dari [Gradle v8.14.3](https://github.com/gradle/gradle/tree/v8.14.3).
 - MediaMTX: penerima stream. Tidak ada konfigurasi produksi atau service server yang diubah oleh project ini.
 - [Uji penerimaan](docs/TEST-PLAN.md), [arsitektur](docs/ARCHITECTURE.md).
+
+## v0.1.1 — VPS multisource
+
+Use server `rtmp://IP-VPS:1936`, path `live/mobile-01`, and its individual RTMP username/password from the VPS migration. The app builds the RTMP query privately. Connection success alone is not streaming; the status switches to MENGIRIM after video frames have been sent locally. Confirm the input in the dashboard. Three consecutive connection failures stop retries; an explicit authentication rejection stops immediately. Host/path and encoder settings can be saved, credentials are session-only.
+
+### Signed upgrades
+
+Debug APKs use an ephemeral CI debug signer and are for tests only. For an upgradeable distribution, create an owner-controlled PKCS#12 keystore locally and securely back it up. Never commit it. In repository Settings → Secrets and variables → Actions, store the Base64 file as `ON_AIR_KEYSTORE_BASE64`, with `ON_AIR_KEYSTORE_PASSWORD`, `ON_AIR_KEY_ALIAS`, and `ON_AIR_KEY_PASSWORD` (for a PKCS#12 keystore use the same password for both). For example, locally run `keytool -genkeypair -storetype PKCS12 -keystore on-air-signing.p12 -alias on-air -keyalg RSA -keysize 3072 -validity 10000`, then `base64 -w0 on-air-signing.p12 | gh secret set ON_AIR_KEYSTORE_BASE64 -R yanto-mashardi/Mobil-Support-ON-AIR` on Linux. Enter passwords via GitHub Secrets UI, never in chat or commands saved to history. After CI and review, create tag `v0.1.1` on the approved commit; the signed-release workflow verifies the APK and publishes it with SHA256. Confirm signer and versionCode before installing. If the original APK is debug-signed with another key, uninstall once (settings are lost), then install the signed APK. Subsequent releases must retain package ID, signing key, and increasing versionCode. The in-app update link opens GitHub Releases; installation remains user-controlled.
