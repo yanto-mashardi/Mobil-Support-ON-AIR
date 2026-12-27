@@ -18,7 +18,7 @@ Aplikasi Android untuk mengirim video dan audio kamera langsung ke MediaMTX mela
 
 1. Buka tab **Actions** repository ini.
 2. Pilih workflow *Build Android APK* pada commit terbaru; pastikan semua langkah sukses.
-3. Ambil artifact **ON-AIR-Mobile-v0.1.0-debug**, ekstrak ZIP, instal APK di Android 8.0 (API 26) atau lebih baru.
+3. Ambil artifact **ON-AIR-Mobile-v0.1.1-debug**, ekstrak ZIP, instal APK di Android 8.0 (API 26) atau lebih baru.
 4. Beri izin kamera; berikan izin mikrofon bila audio hendak dikirim. Izinkan notifikasi agar kontrol Stop mudah dijangkau.
 5. Masukkan URL publisher yang sah, pilih **Pratinjau kamera**, lalu **START STREAMING**.
 6. Tekan **STOP STREAMING** di aplikasi atau notifikasi untuk menghentikan kamera, mikrofon, jaringan, dan wake lock.
@@ -69,4 +69,11 @@ Use server `rtmp://IP-VPS:1936`, path `live/mobile-01`, and its individual RTMP 
 
 ### Signed upgrades
 
-Debug APKs use an ephemeral CI debug signer and are for tests only. For an upgradeable distribution, create an owner-controlled PKCS#12 keystore locally and securely back it up. Never commit it. In repository Settings → Secrets and variables → Actions, store the Base64 file as `ON_AIR_KEYSTORE_BASE64`, with `ON_AIR_KEYSTORE_PASSWORD`, `ON_AIR_KEY_ALIAS`, and `ON_AIR_KEY_PASSWORD` (for a PKCS#12 keystore use the same password for both). For example, locally run `keytool -genkeypair -storetype PKCS12 -keystore on-air-signing.p12 -alias on-air -keyalg RSA -keysize 3072 -validity 10000`, then `base64 -w0 on-air-signing.p12 | gh secret set ON_AIR_KEYSTORE_BASE64 -R yanto-mashardi/Mobil-Support-ON-AIR` on Linux. Enter passwords via GitHub Secrets UI, never in chat or commands saved to history. After CI and review, create tag `v0.1.1` on the approved commit; the signed-release workflow verifies the APK and publishes it with SHA256. Confirm signer and versionCode before installing. If the original APK is debug-signed with another key, uninstall once (settings are lost), then install the signed APK. Subsequent releases must retain package ID, signing key, and increasing versionCode. The in-app update link opens GitHub Releases; installation remains user-controlled.
+For operational APKs use the permanent signing procedure in [docs/SIGNING.md](docs/SIGNING.md).
+The owner runs `scripts/setup-signing.sh` once on a trusted computer to create and back up
+the PKCS#12 keystore outside Git, configure encrypted GitHub Actions secrets and pin the
+public certificate SHA-256. The script dispatches the Signed Android Release workflow.
+Download operational builds only from [GitHub Releases](https://github.com/yanto-mashardi/Mobil-Support-ON-AIR/releases).
+The workflow rejects an unexpected signer or non-increasing versionCode. Debug artifacts
+are for tests only. The first production-signed APK may require uninstalling an older debug
+APK. Subsequent upgrades must use the same package, signer, and increasing versionCode.

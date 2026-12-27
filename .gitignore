@@ -7,3 +7,8 @@ local.properties
 *.keystore
 *.apk
 .DS_Store
+*.p12
+*.pfx
+*.pkcs12
+*.keystore.b64
+on-air-signing*
