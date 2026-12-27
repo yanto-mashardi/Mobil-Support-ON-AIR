@@ -34,6 +34,7 @@ class StreamingService : Service() {
     private var retryTask: Runnable? = null
     private var retryCount = 0
     private var failureStreak = 0
+    private var publishedOnce = false
     private var started = 0L
     private var lastActivity = 0L
     private var handshake = false
@@ -136,6 +137,7 @@ class StreamingService : Service() {
                     started = SystemClock.elapsedRealtime()
                     retryCount = 0
                     failureStreak = 0
+                    publishedOnce = false
                     accumulated = 0
                     startAttempt()
                 } catch (_: Exception) {
@@ -163,7 +165,7 @@ class StreamingService : Service() {
         e.getGlInterface().setCameraOrientation(if (c.portrait) 0 else 270)
         check(e.prepareAudio(44100, false, 128_000))
         e.getStreamClient().setLogs(false)
-        e.getStreamClient().setSocketTimeout(10_000)
+        e.getStreamClient().setSocketTimeout(20_000)
     }
 
     private fun startAttempt() {
@@ -213,10 +215,10 @@ class StreamingService : Service() {
     private fun scheduleRetry() {
         if (!wanted || retryTask != null) return
         if (config?.reconnect != true) {
-            finish(Phase.ERROR, "Koneksi terputus. Tekan Start untuk mencoba kembali.")
+            finish(Phase.ERROR, "Koneksi terputus. Tekan Hubungkan untuk mencoba kembali.")
             return
         }
-        if (++failureStreak >= MAX_CONNECT_FAILURES) {
+        if (!shouldRetry(++failureStreak, publishedOnce)) {
             finish(Phase.ERROR, "Tiga percobaan gagal. Periksa server, path, username/password dan apakah path sudah digunakan.")
             return
         }
@@ -246,6 +248,7 @@ class StreamingService : Service() {
                 val now = SystemClock.elapsedRealtime()
                 val frames = runCatching { engine?.getStreamClient()?.getSentVideoFrames() ?: 0L }.getOrDefault(0L)
                 if (handshake && frames > lastVideoFrames) {
+                    publishedOnce = true
                     lastVideoFrames = frames
                     lastActivity = now
                     if (state.value.phase == Phase.CONNECTING) {
@@ -255,7 +258,7 @@ class StreamingService : Service() {
                     if (firstVideoAt > 0 && now - firstVideoAt >= 30_000) failureStreak = 0
                 }
                 val phase = state.value.phase
-                if (phase in setOf(Phase.LIVE, Phase.CONNECTING) && now - lastActivity >= 20_000L) {
+                if (phase in setOf(Phase.LIVE, Phase.CONNECTING) && now - lastActivity >= 35_000L) {
                     scheduleRetry()
                 } else {
                     mutableState.value = state.value.copy(

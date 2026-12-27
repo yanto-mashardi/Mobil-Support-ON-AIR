@@ -110,12 +110,19 @@ class MainActivity : ComponentActivity() {
         var loaded by remember { mutableStateOf(false) }
         var reveal by remember { mutableStateOf(false) }
         var feedback by remember { mutableStateOf("") }
+        var expanded by remember { mutableStateOf(true) }
+        var saving by remember { mutableStateOf(false) }
         LaunchedEffect(saved) {
-            if (!loaded && saved != null) { draft = saved!!; loaded = true }
+            if (!loaded && saved != null) {
+                draft = saved!!
+                expanded = draft.validationError() != null || draft.username.isBlank()
+                if (draft.credentialsUnavailable) feedback = "Kredensial lama tidak dapat dibaca. Isi kembali sekali."
+                loaded = true
+            }
         }
         val runningService = service
         val status = if (runningService != null) runningService.state.collectAsStateWithLifecycle().value else StreamStatus()
-        val locked = status.active || !loaded
+        val locked = status.active || !loaded || saving
         val scroll = rememberScrollState()
 
         Surface(color = Ink, modifier = Modifier.fillMaxSize()) {
@@ -171,24 +178,46 @@ class MainActivity : ComponentActivity() {
                         if (status.active) runningService?.stopSession()
                         else {
                             val snapshot = draft
-                            snapshot.validationError()?.let { feedback = it; return@Button }
+                            snapshot.validationError()?.let { feedback = it; expanded = true; return@Button }
                             feedback = ""
                             withPermissions(snapshot.audio, true) {
-                                lifecycleScope.launch { settings.save(snapshot) }
-                                service?.requestStart(snapshot)
+                                saving = true
+                                lifecycleScope.launch {
+                                    try {
+                                        settings.save(snapshot)
+                                        feedback = "Pengaturan tersimpan."
+                                        expanded = false
+                                        reveal = false
+                                        val currentService = service
+                                        if (currentService != null) currentService.requestStart(snapshot)
+                                        else feedback = "Layanan belum siap. Tekan Hubungkan kembali."
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        feedback = "Pengaturan gagal disimpan. Coba simpan kembali."
+                                        expanded = true
+                                    } finally { saving = false }
+                                }
                             }
                         }
                     },
-                    enabled = runningService != null && loaded,
+                    enabled = runningService != null && loaded && !saving,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = if (status.active) Color(0xFFBA273A) else Accent)
-                ) { Text(if (status.active) "STOP STREAMING" else "START STREAMING", fontWeight = FontWeight.Bold) }
+                ) { Text(if (status.active) "PUTUSKAN" else if (saving) "MENYIMPAN…" else "HUBUNGKAN", fontWeight = FontWeight.Bold) }
                 OutlinedButton(
                     onClick = { val snapshot = draft; withPermissions(false, false) { service?.preview(snapshot) } },
                     enabled = runningService != null && !locked, modifier = Modifier.fillMaxWidth()
                 ) { Text("Pratinjau kamera") }
+                if (permissionFeedback.isNotEmpty()) Text(permissionFeedback, color = Accent)
+                if (feedback.isNotEmpty()) Text(feedback)
+                if (loaded && draft.validationError() == null && draft.username.isNotBlank())
+                    Text("Profil: ${draft.path}", color = Color(0xFF9EADB9))
                 HorizontalDivider(color = Color(0xFF344350))
-                Text("Pengaturan siaran", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                OutlinedButton(onClick = { expanded = !expanded; reveal = false }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (expanded) "Tutup pengaturan" else "Pengaturan siaran")
+                }
+                if (expanded) {
                 OutlinedTextField(value = draft.server, onValueChange = { draft = draft.copy(server = it); feedback = "" },
                     enabled = !locked, label = { Text("Server VPS") }, placeholder = { Text("rtmp://IP-VPS:1936") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
@@ -201,7 +230,7 @@ class MainActivity : ComponentActivity() {
                     visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     trailingIcon = { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Tutup" else "Lihat") } })
-                Text("Server dan path dapat disimpan. Username/password hanya berlaku selama sesi aplikasi. RTMP biasa tidak terenkripsi.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
+                Text("Pengaturan dan login disimpan terenkripsi di HP. RTMP biasa tidak terenkripsi saat dikirim.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Choice("Resolusi", Resolution.entries.map { it.text }, draft.resolution.text, !locked, Modifier.weight(1f)) {
                         draft = draft.copy(resolution = Resolution.entries.first { r -> r.text == it })
@@ -222,16 +251,30 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Toggle("Mikrofon", "AAC mono • 128 kbps; input mengikuti rute Android", draft.audio, !locked) { draft = draft.copy(audio = it) }
-                Toggle("Automatic reconnect", "Maksimum 3 kegagalan berturut-turut; penolakan autentikasi langsung berhenti", draft.reconnect, !locked) { draft = draft.copy(reconnect = it) }
+                Toggle("Automatic reconnect", "Setelah video mulai dikirim, gangguan jaringan dicoba ulang otomatis. Penolakan autentikasi menghentikan koneksi.", draft.reconnect, !locked) { draft = draft.copy(reconnect = it) }
                 Text("H.264 • Keyframe 2 detik • Encoder perangkat", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = {
                     val error = draft.validationError()
-                    if (error != null) feedback = error else lifecycleScope.launch { settings.save(draft); feedback = "Pengaturan tersimpan (tanpa kredensial)." }
+                    if (error != null) feedback = error else {
+                        val snapshot = draft
+                        saving = true
+                        lifecycleScope.launch {
+                            try {
+                                settings.save(snapshot)
+                                feedback = "Pengaturan tersimpan. Berikutnya cukup tekan Hubungkan."
+                                expanded = false
+                                reveal = false
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                feedback = "Pengaturan gagal disimpan. Coba lagi."
+                            } finally { saving = false }
+                        }
+                    }
                 }, enabled = !locked, modifier = Modifier.fillMaxWidth()) { Text("Simpan pengaturan") }
-                if (permissionFeedback.isNotEmpty()) Text(permissionFeedback, color = Accent)
-                if (feedback.isNotEmpty()) Text(feedback)
+                }
                 OutlinedButton(onClick = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/yanto-mashardi/Mobil-Support-ON-AIR/releases/latest"))) }.onFailure { feedback = "Buka halaman Releases GitHub secara manual." } }, modifier = Modifier.fillMaxWidth()) { Text("Periksa pembaruan APK") }
-                Text("v0.1.1 • Konfirmasi stream di dashboard VPS", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
+                Text("v0.1.2 • Konfirmasi stream di dashboard VPS", color = Color(0xFF9EADB9), style = MaterialTheme.typography.bodySmall)
             }
         }
     }

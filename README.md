@@ -18,7 +18,7 @@ Aplikasi Android untuk mengirim video dan audio kamera langsung ke MediaMTX mela
 
 1. Buka tab **Actions** repository ini.
 2. Pilih workflow *Build Android APK* pada commit terbaru; pastikan semua langkah sukses.
-3. Ambil artifact **ON-AIR-Mobile-v0.1.1-debug**, ekstrak ZIP, instal APK di Android 8.0 (API 26) atau lebih baru.
+3. Ambil artifact **ON-AIR-Mobile-v0.1.2-debug**, ekstrak ZIP, instal APK di Android 8.0 (API 26) atau lebih baru.
 4. Beri izin kamera; berikan izin mikrofon bila audio hendak dikirim. Izinkan notifikasi agar kontrol Stop mudah dijangkau.
 5. Masukkan URL publisher yang sah, pilih **Pratinjau kamera**, lalu **START STREAMING**.
 6. Tekan **STOP STREAMING** di aplikasi atau notifikasi untuk menghentikan kamera, mikrofon, jaringan, dan wake lock.
@@ -65,7 +65,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## v0.1.1 — VPS multisource
 
-Use server `rtmp://IP-VPS:1936`, path `live/mobile-01`, and its individual RTMP username/password from the VPS migration. The app builds the RTMP query privately. Connection success alone is not streaming; the status switches to MENGIRIM after video frames have been sent locally. Confirm the input in the dashboard. Three consecutive connection failures stop retries; an explicit authentication rejection stops immediately. Host/path and encoder settings can be saved, credentials are session-only.
+Use server `rtmp://IP-VPS:1936`, path `live/mobile-01`, and its individual RTMP username/password from the VPS migration. The app builds the RTMP query privately. Connection success alone is not streaming; the status switches to MENGIRIM after video frames have been sent locally. Confirm the input in the dashboard. In v0.1.2, save the profile once or press Hubungkan to save automatically. RTMP credentials are encrypted using Android Keystore and persist through normal app restarts and compatible APK updates. After video has started, transient network failures retry with capped backoff until stopped; three initial failures or explicit authentication rejection stop retries.
 
 ### Signed upgrades
 

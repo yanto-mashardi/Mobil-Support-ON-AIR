@@ -18,9 +18,11 @@ data class StreamConfig(
     val front: Boolean = false,
     val audio: Boolean = true,
     val reconnect: Boolean = true,
-    val portrait: Boolean = false
+    val portrait: Boolean = false,
+    val credentialsUnavailable: Boolean = false
 ) {
     fun validationError(): String? {
+        if (credentialsUnavailable && (username.isBlank() || password.isBlank())) return "Isi kembali username dan password; penyimpanan lama tidak dapat dibaca."
         val uri = runCatching { URI(server.trim()) }.getOrNull()
         if (uri == null || uri.scheme !in listOf("rtmp", "rtmps") ||
             uri.host.isNullOrBlank() || uri.userInfo != null || uri.query != null || uri.fragment != null ||
@@ -57,6 +59,9 @@ fun reconnectDelayMs(attempt: Int): Long = when (attempt.coerceAtLeast(0)) {
 }
 
 const val MAX_CONNECT_FAILURES = 3
+
+fun shouldRetry(failureStreak: Int, publishedOnce: Boolean): Boolean =
+    publishedOnce || failureStreak < MAX_CONNECT_FAILURES
 
 fun isAuthFailure(reason: String): Boolean = listOf("auth", "unauthorized", "forbidden", "badname", "malformed", "denied").any { it in reason.lowercase() }
 

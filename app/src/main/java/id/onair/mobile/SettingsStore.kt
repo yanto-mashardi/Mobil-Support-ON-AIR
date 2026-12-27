@@ -11,6 +11,7 @@ import java.io.IOException
 private val Context.streamSettings by preferencesDataStore("onair_settings")
 class SettingsStore(private val context: Context) {
     private val server = stringPreferencesKey("server")
+    private val credentials = stringPreferencesKey("rtmp_credentials_encrypted_v1")
     private val path = stringPreferencesKey("path")
     private val resolution = stringPreferencesKey("resolution")
     private val fps = intPreferencesKey("fps")
@@ -22,7 +23,12 @@ class SettingsStore(private val context: Context) {
     val settings: Flow<StreamConfig> = context.streamSettings.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { p ->
+            val encrypted = p[credentials]
+            val login = encrypted?.let { runCatching { CredentialVault.decrypt(it) }.getOrNull() }
             StreamConfig(
+                username = login?.first ?: "",
+                password = login?.second ?: "",
+                credentialsUnavailable = encrypted != null && login == null,
                 server = p[server] ?: "",
                 path = p[path] ?: "live/mobile-01",
                 resolution = Resolution.entries.firstOrNull { it.name == p[resolution] } ?: Resolution.HD,
@@ -35,12 +41,12 @@ class SettingsStore(private val context: Context) {
             )
         }
     suspend fun save(c: StreamConfig) {
+        require(c.validationError() == null)
         context.streamSettings.edit { p ->
-            if (c.validationError() == null) {
-                p[server] = c.server.trim().trimEnd('/')
-                p[path] = c.path.trim()
-            }
-            // Username and password are session-only.
+            p[server] = c.server.trim().trimEnd('/')
+            p[path] = c.path.trim()
+            if (c.username.isBlank()) p.remove(credentials)
+            else p[credentials] = CredentialVault.encrypt(c.username, c.password)
             p[resolution] = c.resolution.name
             p[fps] = c.fps
             p[bitrate] = c.bitrateKbps

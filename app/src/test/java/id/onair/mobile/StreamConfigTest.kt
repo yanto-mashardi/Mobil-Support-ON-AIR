@@ -31,6 +31,14 @@ class StreamConfigTest {
         assertEquals(3f/4f, StreamConfig(resolution=Resolution.SD, portrait=true).previewRatio, 0.001f)
         assertEquals(16f/9f, StreamConfig().previewRatio, 0.001f)
     }
+    @Test fun recoversEstablishedSessionsAndRejectsUnreadableCredentials() {
+        assertFalse(shouldRetry(3, false))
+        assertTrue(shouldRetry(100, true))
+        assertTrue(shouldRetry(2, false))
+        val lost = StreamConfig("rtmp://example.com", credentialsUnavailable = true)
+        assertNotNull(lost.validationError())
+        assertNull(lost.copy(username = "mobile", password = "valid").validationError())
+    }
     @Test fun backoffAndAuthentication() {
         assertEquals(listOf(2000L,5000L,10000L,20000L,30000L,30000L), (0..5).map(::reconnectDelayMs))
         assertTrue(isAuthFailure("Authentication failed"))
