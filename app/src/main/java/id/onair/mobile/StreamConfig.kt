@@ -1,13 +1,17 @@
 package id.onair.mobile
 
 import java.net.URI
+import java.net.URLEncoder
 
 enum class Resolution(val width: Int, val height: Int, val text: String) {
     SD(640, 480, "480p"), HD(1280, 720, "720p"), FHD(1920, 1080, "1080p")
 }
 
 data class StreamConfig(
-    val endpoint: String = "",
+    val server: String = "",
+    val path: String = "live/mobile-01",
+    val username: String = "",
+    val password: String = "",
     val resolution: Resolution = Resolution.HD,
     val fps: Int = 25,
     val bitrateKbps: Int = 1500,
@@ -17,16 +21,30 @@ data class StreamConfig(
     val portrait: Boolean = false
 ) {
     fun validationError(): String? {
-        val uri = runCatching { URI(endpoint.trim()) }.getOrNull()
+        val uri = runCatching { URI(server.trim()) }.getOrNull()
         if (uri == null || uri.scheme !in listOf("rtmp", "rtmps") ||
-            uri.host.isNullOrBlank() || uri.fragment != null ||
-            uri.path.isNullOrBlank() || uri.path == "/" ||
-            (uri.port != -1 && uri.port !in 1..65535)) return "Alamat RTMP/RTMPS harus berisi host dan path."
+            uri.host.isNullOrBlank() || uri.userInfo != null || uri.query != null || uri.fragment != null ||
+            uri.path !in listOf("", "/") ||
+            (uri.port != -1 && uri.port !in 1..65535)) return "Isi alamat server RTMP/RTMPS tanpa path atau kredensial."
+        if (!Regex("[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)+").matches(path.trim()))
+            return "Path harus terdiri dari aplikasi dan stream, misalnya live/mobile-01."
+        if (username.isBlank() != password.isBlank()) return "Isi username dan password secara lengkap."
+        if (username.any { !it.isLetterOrDigit() && it !in "_-" } ||
+            password.any { !it.isLetterOrDigit() && it !in "_-" })
+            return "Gunakan kredensial alfanumerik, garis bawah, atau tanda minus."
         if (fps !in listOf(15, 25, 30, 60)) return "Pilihan FPS tidak valid."
         if (bitrateKbps !in 500..4000) return "Bitrate harus 500–4000 kbps."
         return null
     }
-    // URL can contain credentials in userinfo, query, or the path itself; never persist it.
+    fun endpoint(): String {
+        require(validationError() == null)
+        val base = server.trim().trimEnd('/') + "/" + path.trim()
+        return if (username.isBlank()) base else base + "?user=" +
+            URLEncoder.encode(username, "UTF-8") + "&pass=" + URLEncoder.encode(password, "UTF-8")
+    }
+    val previewRatio: Float get() = if (portrait) resolution.height.toFloat() / resolution.width
+        else resolution.width.toFloat() / resolution.height
+    // Never include credentials or endpoint in logs.
     override fun toString(): String = "StreamConfig(${resolution.text}, ${fps}fps, ${bitrateKbps}kbps, audio=${audio})"
 }
 
@@ -37,6 +55,10 @@ fun reconnectDelayMs(attempt: Int): Long = when (attempt.coerceAtLeast(0)) {
     3 -> 20_000L
     else -> 30_000L
 }
+
+const val MAX_CONNECT_FAILURES = 3
+
+fun isAuthFailure(reason: String): Boolean = listOf("auth", "unauthorized", "forbidden", "badname", "malformed", "denied").any { it in reason.lowercase() }
 
 enum class Phase { IDLE, PREVIEW, CONNECTING, LIVE, RETRYING, ERROR }
 data class StreamStatus(

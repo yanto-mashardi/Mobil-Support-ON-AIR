@@ -10,6 +10,8 @@ import java.io.IOException
 
 private val Context.streamSettings by preferencesDataStore("onair_settings")
 class SettingsStore(private val context: Context) {
+    private val server = stringPreferencesKey("server")
+    private val path = stringPreferencesKey("path")
     private val resolution = stringPreferencesKey("resolution")
     private val fps = intPreferencesKey("fps")
     private val bitrate = intPreferencesKey("bitrate_kbps")
@@ -21,6 +23,8 @@ class SettingsStore(private val context: Context) {
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { p ->
             StreamConfig(
+                server = p[server] ?: "",
+                path = p[path] ?: "live/mobile-01",
                 resolution = Resolution.entries.firstOrNull { it.name == p[resolution] } ?: Resolution.HD,
                 fps = p[fps] ?: 25,
                 bitrateKbps = p[bitrate] ?: 1500,
@@ -32,6 +36,11 @@ class SettingsStore(private val context: Context) {
         }
     suspend fun save(c: StreamConfig) {
         context.streamSettings.edit { p ->
+            if (c.validationError() == null) {
+                p[server] = c.server.trim().trimEnd('/')
+                p[path] = c.path.trim()
+            }
+            // Username and password are session-only.
             p[resolution] = c.resolution.name
             p[fps] = c.fps
             p[bitrate] = c.bitrateKbps

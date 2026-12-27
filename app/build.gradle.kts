@@ -10,15 +10,27 @@ android {
         applicationId = "id.onair.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildTypes { release { isMinifyEnabled = false } }
+    val signingPath = System.getenv("ON_AIR_KEYSTORE_PATH")
+    if (!signingPath.isNullOrBlank()) {
+        signingConfigs { create("production") {
+            storeFile = file(signingPath)
+            storePassword = System.getenv("ON_AIR_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ON_AIR_KEY_ALIAS")
+            keyPassword = System.getenv("ON_AIR_KEY_PASSWORD")
+        } }
+    }
+    buildTypes { release {
+        isMinifyEnabled = false
+        if (!signingPath.isNullOrBlank()) signingConfig = signingConfigs.getByName("production")
+    } }
 }
 kotlin { jvmToolchain(17) }
 dependencies {

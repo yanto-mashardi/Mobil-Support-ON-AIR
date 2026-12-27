@@ -14,6 +14,7 @@ import com.pedro.common.VideoCodec
 import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.input.sources.audio.NoAudioSource
 import com.pedro.encoder.input.sources.video.Camera2Source
+import com.pedro.encoder.utils.gl.AspectRatioMode
 import com.pedro.library.generic.GenericStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,6 +36,9 @@ class StreamingService : Service() {
     private var failureStreak = 0
     private var started = 0L
     private var lastActivity = 0L
+    private var handshake = false
+    private var lastVideoFrames = 0L
+    private var firstVideoAt = 0L
     private var lastRawBytes = 0L
     private var accumulated = 0L
     private var actualBps = 0L
@@ -154,6 +158,9 @@ class StreamingService : Service() {
         e.setAudioCodec(AudioCodec.AAC)
         check(e.prepareVideo(c.resolution.width, c.resolution.height, c.bitrateKbps * 1000,
             c.fps, 2, if (c.portrait) 90 else 0))
+        e.getGlInterface().setAspectRatioMode(AspectRatioMode.Adjust)
+        e.getGlInterface().setIsPortrait(c.portrait)
+        e.getGlInterface().setCameraOrientation(if (c.portrait) 0 else 270)
         check(e.prepareAudio(44100, false, 128_000))
         e.getStreamClient().setLogs(false)
         e.getStreamClient().setSocketTimeout(10_000)
@@ -166,11 +173,14 @@ class StreamingService : Service() {
         actualBps = 0
         lastRawBytes = 0
         lastActivity = SystemClock.elapsedRealtime()
+        handshake = false
+        lastVideoFrames = 0L
+        firstVideoAt = 0L
         report(Phase.CONNECTING, "Menghubungkan ke server…")
         try {
             createEngine(c)
             attachIfPossible()
-            engine!!.startStream(c.endpoint.trim())
+            engine!!.startStream(c.endpoint())
         } catch (_: Exception) {
             finish(Phase.ERROR, "Encoder/kamera/mikrofon gagal. Turunkan resolusi atau periksa izin.")
         }
@@ -185,12 +195,12 @@ class StreamingService : Service() {
         }
         override fun onConnectionSuccess() = post {
             lastActivity = SystemClock.elapsedRealtime()
-            report(Phase.LIVE, "Server menerima koneksi")
+            handshake = true
+            report(Phase.CONNECTING, "Handshake berhasil; menunggu pengiriman video…")
         }
         override fun onConnectionFailed(reason: String) = post {
             // RootEncoder may include endpoints in error strings; never surface/log raw reason.
-            val lower = reason.lowercase()
-            if (listOf("auth", "unauthorized", "forbidden", "badname", "malformed").any { it in lower })
+            if (isAuthFailure(reason))
                 finish(Phase.ERROR, "Server menolak autentikasi atau path. Periksa pengaturan.")
             else scheduleRetry()
         }
@@ -206,10 +216,14 @@ class StreamingService : Service() {
             finish(Phase.ERROR, "Koneksi terputus. Tekan Start untuk mencoba kembali.")
             return
         }
+        if (++failureStreak >= MAX_CONNECT_FAILURES) {
+            finish(Phase.ERROR, "Tiga percobaan gagal. Periksa server, path, username/password dan apakah path sudah digunakan.")
+            return
+        }
         releaseEngine()
         actualBps = 0
         lastRawBytes = 0
-        val delay = reconnectDelayMs(failureStreak++)
+        val delay = reconnectDelayMs(failureStreak - 1)
         retryCount++
         report(Phase.RETRYING, "Koneksi terputus. Coba lagi dalam ${delay / 1000} detik.")
         val task = Runnable { retryTask = null; startAttempt() }
@@ -222,18 +236,26 @@ class StreamingService : Service() {
         val inc = if (raw >= lastRawBytes) raw - lastRawBytes else raw.coerceAtLeast(0)
         accumulated += inc
         lastRawBytes = raw
-        if (inc > 0) lastActivity = SystemClock.elapsedRealtime()
         return inc
     }
 
     private val ticker = object : Runnable {
         override fun run() {
             if (wanted) {
-                val inc = collectBytes()
+                collectBytes()
                 val now = SystemClock.elapsedRealtime()
+                val frames = runCatching { engine?.getStreamClient()?.getSentVideoFrames() ?: 0L }.getOrDefault(0L)
+                if (handshake && frames > lastVideoFrames) {
+                    lastVideoFrames = frames
+                    lastActivity = now
+                    if (state.value.phase == Phase.CONNECTING) {
+                        firstVideoAt = now
+                        report(Phase.LIVE, "Video dikirim ke VPS; konfirmasi di dashboard.")
+                    }
+                    if (firstVideoAt > 0 && now - firstVideoAt >= 30_000) failureStreak = 0
+                }
                 val phase = state.value.phase
-                if (phase == Phase.LIVE && inc > 0 && now - started > 30_000) failureStreak = 0
-                if (phase in setOf(Phase.LIVE, Phase.CONNECTING) && now - lastActivity >= 35_000L) {
+                if (phase in setOf(Phase.LIVE, Phase.CONNECTING) && now - lastActivity >= 20_000L) {
                     scheduleRetry()
                 } else {
                     mutableState.value = state.value.copy(

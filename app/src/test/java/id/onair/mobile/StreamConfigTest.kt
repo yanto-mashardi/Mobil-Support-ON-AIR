@@ -4,28 +4,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StreamConfigTest {
-    @Test fun acceptsRtmpAndRtmps() {
-        assertNull(StreamConfig("rtmp://192.0.2.1:1936/live/mobile-01").validationError())
-        assertNull(StreamConfig("rtmps://example.com/live/mobile-01?user=mobile&pass=demo").validationError())
+    @Test fun createsMediaMtxPublishUrl() {
+        val config = StreamConfig("rtmp://192.0.2.1:1936", "live/mobile-01", "mobile-01", "test_123")
+        assertNull(config.validationError())
+        assertEquals("rtmp://192.0.2.1:1936/live/mobile-01?user=mobile-01&pass=test_123", config.endpoint())
+        assertEquals("rtmps://example.com/live/mobile-01", StreamConfig("rtmps://example.com/").endpoint())
     }
     @Test fun rejectsInvalidEndpoints() {
-        listOf("", "http://example.com/live", "rtmp://example.com", "rtmp://a:70000/live",
-            "rtmp://example.com/live#fragment", "rtmp://bad host/live").forEach {
-            assertNotNull(it, StreamConfig(it).validationError())
-        }
+        listOf("", "http://example.com", "rtmp://a:70000", "rtmp://example.com/live",
+            "rtmp://example.com#fragment", "rtmp://user:pass@example.com", "rtmp://example.com?pass=x",
+            "rtmp://bad host").forEach { assertNotNull(it, StreamConfig(it).validationError()) }
+        assertNotNull(StreamConfig("rtmp://example.com", "broadcast-test").validationError())
+        assertNotNull(StreamConfig("rtmp://example.com", username="mobile").validationError())
+        assertNotNull(StreamConfig("rtmp://example.com", username="mobile", password="a&b").validationError())
     }
     @Test fun doesNotExposeSecretsInToString() {
-        val c = StreamConfig("rtmp://server/live/key?pass=secret")
+        val c = StreamConfig("rtmp://server", username="mobile-user", password="secret")
         assertFalse(c.toString().contains("secret"))
         assertFalse(c.toString().contains("server"))
+        assertFalse(c.toString().contains("mobile-user"))
     }
-    @Test fun validatesEncodingSettings() {
-        assertNotNull(StreamConfig("rtmp://example.com/a", fps=20).validationError())
-        assertNotNull(StreamConfig("rtmp://example.com/a", bitrateKbps=499).validationError())
-        assertNotNull(StreamConfig("rtmp://example.com/a", bitrateKbps=4001).validationError())
+    @Test fun validatesEncodingSettingsAndRatios() {
+        assertNotNull(StreamConfig("rtmp://example.com", fps=20).validationError())
+        assertNotNull(StreamConfig("rtmp://example.com", bitrateKbps=499).validationError())
+        assertNotNull(StreamConfig("rtmp://example.com", bitrateKbps=4001).validationError())
+        assertEquals(3f/4f, StreamConfig(resolution=Resolution.SD, portrait=true).previewRatio, 0.001f)
+        assertEquals(16f/9f, StreamConfig().previewRatio, 0.001f)
     }
-    @Test fun backoffCapsAtThirtySeconds() {
+    @Test fun backoffAndAuthentication() {
         assertEquals(listOf(2000L,5000L,10000L,20000L,30000L,30000L), (0..5).map(::reconnectDelayMs))
-        assertEquals(30000L, reconnectDelayMs(100))
+        assertTrue(isAuthFailure("Authentication failed"))
+        assertTrue(isAuthFailure("NetStream.Publish.BadName"))
+        assertFalse(isAuthFailure("Socket timeout"))
+        assertEquals(3, MAX_CONNECT_FAILURES)
     }
 }
