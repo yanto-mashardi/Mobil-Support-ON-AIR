@@ -86,3 +86,28 @@ Format encoder tetap portrait/landscape sesuai profil. Rotasi GL mengikuti senso
 
 ## v0.1.5 — Bingkai penuh
 Bingkai penuh (default) memakai viewport center-crop yang sama pada preview dan encoder: sumber tegak pada output landscape tetap tegak, tanpa sisi hitam, dengan pemotongan atas/bawah. Pilihan Tampilkan utuh mempertahankan seluruh bidang dengan letterbox jika berbeda rasio. Rotasi koreksi dan pilihan bingkai disimpan ke DataStore tanpa menulis ulang kredensial; dapat diubah saat live, tetap berlaku saat reconnect. Uji fisik perangkat tetap diperlukan.
+
+### OSD video (v0.1.6)
+
+Buka **Pengaturan OSD / nama dan waktu**. Aktifkan nama kamera, tanggal, hari,
+atau jam secara independen; pilih posisi nama dan kelompok waktu (empat sudut),
+format tanggal, ukuran, warna dan bayangan. Tekan **Simpan OSD** (tidak mengubah
+profil RTMP), lalu **Pratinjau kamera** atau **Hubungkan**. Pengaturan OSD
+disimpan di DataStore dan awalnya nonaktif untuk pengguna yang memperbarui APK.
+Jam memakai waktu dan zona waktu lokal HP. Saat posisi nama dan waktu sama,
+keduanya ditumpuk. Mode fit menempatkan teks di dalam konten video; mode fill
+mengompensasi crop agar teks tidak terpotong.
+
+Filter OpenGL RootEncoder 2.6.5 beroperasi pada video sebelum encoder H.264
+dan preview, menggunakan waktu lokal pada GL thread. Bitmap transparan dan
+tekstur digunakan ulang, diperbarui ketika teks/geometri berubah; tidak ada
+komposisi atau perubahan VPS. Pengaturan OSD dapat diubah saat tidak streaming;
+koreksi rotasi/framing tetap dapat dipakai saat streaming.
+
+**Uji perangkat (belum dilakukan oleh CI):** pasang APK signed sebagai update;
+periksa profil tetap tersimpan; aktifkan empat elemen; periksa setiap sudut
+pada preview dan hasil RTMP/YouTube; uji portrait, landscape, kamera depan/belakang,
+fill/fit, koreksi 90/180/270, koneksi ulang, dan siaran 5 menit dengan layar
+dimatikan. Periksa jam masih bergerak pada video VPS serta tidak ada teks terbalik,
+terpotong atau membeku. CI memeriksa model, format, geometri, build dan signing;
+CI bukan bukti keberhasilan perangkat fisik atau kestabilan jaringan.

@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
         var feedback by remember { mutableStateOf("") }
         var expanded by remember { mutableStateOf(true) }
         var saving by remember { mutableStateOf(false) }
+        var osdExpanded by remember { mutableStateOf(false) }
         LaunchedEffect(saved) {
             if (!loaded && saved != null) {
                 draft = saved!!
@@ -351,6 +352,31 @@ class MainActivity : ComponentActivity() {
                     }
                 }, enabled = !locked, modifier = Modifier.fillMaxWidth()) { Text("Simpan pengaturan") }
                 }
+                OutlinedButton(onClick = { osdExpanded = !osdExpanded }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (osdExpanded) "Tutup pengaturan OSD" else "Pengaturan OSD / nama dan waktu")
+                }
+                if (osdExpanded) {
+                    Text("OSD video", style = MaterialTheme.typography.titleMedium)
+                    Text("Nama dan waktu dicetak pada video yang dikirim ke VPS dan YouTube. Waktu mengikuti zona waktu HP.",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EADB9))
+                    OsdSettings(draft.osd, !locked) { draft = draft.copy(osd = it) }
+                    if (status.active) Text("Putuskan siaran untuk mengubah OSD.", color = Color(0xFF9EADB9))
+                    OutlinedButton(onClick = {
+                        val snapshot = draft
+                        saving = true
+                        lifecycleScope.launch {
+                            try {
+                                settings.saveOsd(snapshot.osd)
+                                feedback = "OSD tersimpan. Gunakan pratinjau untuk memeriksa hasil."
+                                if (status.phase == Phase.PREVIEW) service?.preview(snapshot)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                feedback = "OSD gagal disimpan. Coba lagi."
+                            } finally { saving = false }
+                        }
+                    }, enabled = !locked, modifier = Modifier.fillMaxWidth()) { Text("Simpan OSD") }
+                }
                 OutlinedButton(onClick = {
                     checkingUpdate = true
                     updateResult = null
@@ -414,5 +440,37 @@ private fun Toggle(label: String, detail: String, checked: Boolean, enabled: Boo
         Switch(checked, change, enabled = enabled)
     }
 }
+@Composable
+private fun OsdSettings(osd: OsdConfig, enabled: Boolean, change: (OsdConfig) -> Unit) {
+    Toggle("Nama kamera", "Teks identitas kamera", osd.showName, enabled) { change(osd.copy(showName = it)) }
+    OutlinedTextField(value = osd.name, onValueChange = { change(osd.copy(name = it.take(OSD_MAX_NAME))) },
+        enabled = enabled && osd.showName, label = { Text("Nama kamera") },
+        singleLine = true, modifier = Modifier.fillMaxWidth())
+    Choice("Posisi nama", OsdCorner.entries.map { it.label }, osd.nameCorner.label,
+        enabled && osd.showName, Modifier.fillMaxWidth()) { label ->
+        change(osd.copy(nameCorner = OsdCorner.entries.first { it.label == label }))
+    }
+    Toggle("Tanggal", "Tanggal lokal HP", osd.showDate, enabled) { change(osd.copy(showDate = it)) }
+    Toggle("Hari", "Nama hari dalam bahasa Indonesia", osd.showDay, enabled) { change(osd.copy(showDay = it)) }
+    Toggle("Jam", "24 jam, termasuk detik", osd.showTime, enabled) { change(osd.copy(showTime = it)) }
+    Choice("Format tanggal", OsdDateFormat.entries.map { it.pattern }, osd.dateFormat.pattern,
+        enabled && osd.showDate, Modifier.fillMaxWidth()) { pattern ->
+        change(osd.copy(dateFormat = OsdDateFormat.entries.first { it.pattern == pattern }))
+    }
+    Choice("Posisi tanggal, hari, jam", OsdCorner.entries.map { it.label }, osd.clockCorner.label,
+        enabled && (osd.showDate || osd.showDay || osd.showTime), Modifier.fillMaxWidth()) { label ->
+        change(osd.copy(clockCorner = OsdCorner.entries.first { it.label == label }))
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Choice("Ukuran teks", OSD_SIZES.map { it.toString() }, osd.size.toString(), enabled,
+            Modifier.weight(1f)) { change(osd.copy(size = it.toInt())) }
+        Choice("Warna teks", OsdColor.entries.map { it.label }, osd.color.label, enabled,
+            Modifier.weight(1f)) { label -> change(osd.copy(color = OsdColor.entries.first { it.label == label })) }
+    }
+    Toggle("Bayangan teks", "Agar teks tetap terbaca pada latar terang atau gelap", osd.shadow, enabled) {
+        change(osd.copy(shadow = it))
+    }
+}
+
 private fun formatDuration(s: Long): String =
     String.format(Locale.US, "%02d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)

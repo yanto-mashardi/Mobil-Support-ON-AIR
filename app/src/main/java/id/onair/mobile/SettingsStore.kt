@@ -22,6 +22,50 @@ class SettingsStore(private val context: Context) {
     private val portrait = booleanPreferencesKey("portrait")
     private val fillFrame = booleanPreferencesKey("fill_frame")
     private val rotationOffset = intPreferencesKey("rotation_offset")
+    private val osdName = stringPreferencesKey("osd_name")
+    private val osdShowName = booleanPreferencesKey("osd_show_name")
+    private val osdShowDate = booleanPreferencesKey("osd_show_date")
+    private val osdShowDay = booleanPreferencesKey("osd_show_day")
+    private val osdShowTime = booleanPreferencesKey("osd_show_time")
+    private val osdNameCorner = stringPreferencesKey("osd_name_corner")
+    private val osdClockCorner = stringPreferencesKey("osd_clock_corner")
+    private val osdSize = intPreferencesKey("osd_size")
+    private val osdColor = stringPreferencesKey("osd_color")
+    private val osdShadow = booleanPreferencesKey("osd_shadow")
+    private val osdDateFormat = stringPreferencesKey("osd_date_format")
+
+    private fun readOsd(p: Preferences): OsdConfig = OsdConfig(
+        name = (p[osdName] ?: "ON-AIR Mobile").take(OSD_MAX_NAME),
+        showName = p[osdShowName] ?: false,
+        showDate = p[osdShowDate] ?: false,
+        showDay = p[osdShowDay] ?: false,
+        showTime = p[osdShowTime] ?: false,
+        nameCorner = OsdCorner.entries.firstOrNull { it.name == p[osdNameCorner] } ?: OsdCorner.BOTTOM_LEFT,
+        clockCorner = OsdCorner.entries.firstOrNull { it.name == p[osdClockCorner] } ?: OsdCorner.TOP_LEFT,
+        size = p[osdSize]?.takeIf { it in OSD_SIZES } ?: 28,
+        color = OsdColor.entries.firstOrNull { it.name == p[osdColor] } ?: OsdColor.WHITE,
+        shadow = p[osdShadow] ?: true,
+        dateFormat = OsdDateFormat.entries.firstOrNull { it.name == p[osdDateFormat] } ?: OsdDateFormat.DMY
+    )
+
+    private fun writeOsd(p: MutablePreferences, osd: OsdConfig) {
+        p[osdName] = osd.name.take(OSD_MAX_NAME)
+        p[osdShowName] = osd.showName
+        p[osdShowDate] = osd.showDate
+        p[osdShowDay] = osd.showDay
+        p[osdShowTime] = osd.showTime
+        p[osdNameCorner] = osd.nameCorner.name
+        p[osdClockCorner] = osd.clockCorner.name
+        p[osdSize] = osd.size
+        p[osdColor] = osd.color.name
+        p[osdShadow] = osd.shadow
+        p[osdDateFormat] = osd.dateFormat.name
+    }
+
+    suspend fun saveOsd(osd: OsdConfig) {
+        context.streamSettings.edit { writeOsd(it, osd) }
+    }
+
     val settings: Flow<StreamConfig> = context.streamSettings.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { p ->
@@ -41,7 +85,8 @@ class SettingsStore(private val context: Context) {
                 reconnect = p[retry] ?: true,
                 portrait = p[portrait] ?: false,
                 fillFrame = p[fillFrame] ?: true,
-                rotationOffset = (p[rotationOffset] ?: 0).takeIf { it in listOf(0, 90, 180, 270) } ?: 0
+                rotationOffset = (p[rotationOffset] ?: 0).takeIf { it in listOf(0, 90, 180, 270) } ?: 0,
+                osd = readOsd(p)
             )
         }
     suspend fun saveFraming(fill: Boolean, offset: Int) {
@@ -67,6 +112,7 @@ class SettingsStore(private val context: Context) {
             p[portrait] = c.portrait
             p[fillFrame] = c.fillFrame
             p[rotationOffset] = c.rotationOffset
+            writeOsd(p, c.osd)
         }
     }
 }

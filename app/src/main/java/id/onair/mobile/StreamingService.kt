@@ -53,6 +53,7 @@ class StreamingService : Service() {
     private var actualBps = 0L
     private var currentRotation = 0
     private var cameraProfile: StreamConfig? = null
+    private var osdFilter: OsdFilter? = null
     private var orientationListener: OrientationEventListener? = null
     private var targetBps = 0
     private var congestedTicks = 0
@@ -71,6 +72,11 @@ class StreamingService : Service() {
         val sourceHeight = if (sourcePortrait) c.resolution.width else c.resolution.height
         val outputWidth = if (c.portrait) c.resolution.height else c.resolution.width
         val outputHeight = if (c.portrait) c.resolution.width else c.resolution.height
+        val geometry = OsdGeometry(outputWidth, outputHeight,
+            cameraViewport(sourceWidth, sourceHeight, outputWidth, outputHeight, c.fillFrame))
+        if (c.osd.enabled && osdFilter == null) {
+            osdFilter = OsdFilter(c.osd, geometry).also { e.getGlInterface().addFilter(it) }
+        } else osdFilter?.updateGeometry(geometry)
         fun viewport(w: Int, h: Int): ViewPort {
             val v = cameraViewport(sourceWidth, sourceHeight, w, h, c.fillFrame)
             return ViewPort(v.x, v.y, v.width, v.height)
@@ -408,6 +414,7 @@ class StreamingService : Service() {
         val current = engine
         engine = null
         cameraProfile = null
+        osdFilter = null
         lastRawBytes = 0
         runCatching { current?.release() }
     }

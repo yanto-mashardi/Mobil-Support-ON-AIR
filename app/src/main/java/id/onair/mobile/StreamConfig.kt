@@ -21,7 +21,8 @@ data class StreamConfig(
     val portrait: Boolean = false,
     val credentialsUnavailable: Boolean = false,
     val fillFrame: Boolean = true,
-    val rotationOffset: Int = 0
+    val rotationOffset: Int = 0,
+    val osd: OsdConfig = OsdConfig()
 ) {
     fun validationError(): String? {
         if (credentialsUnavailable && (username.isBlank() || password.isBlank())) return "Isi kembali username dan password; penyimpanan lama tidak dapat dibaca."
